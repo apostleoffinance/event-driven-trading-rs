@@ -493,3 +493,53 @@ The cTrader integration is not complete when the API connects. It is complete fo
 - Demo/live permission is explicitly granted through the applicable release process.
 
 **Guiding principle:** one EdgeNest execution platform, multiple venue adapters, one risk authority, one auditable source of financial truth.
+
+## 16. Repository audit and initial implementation decision (2026-12-06)
+
+This section records the first direct audit of the current repository and supersedes any generic assumption that a cTrader adapter can immediately be plugged into the current execution path.
+
+### Current repository constraints
+
+The current source has the following verified properties:
+
+- `crates/venue-connectors/src/adapter.rs` defines a deliberately read-only `VenueAdapter`.
+- Simulated execution is separated behind `SimulationExecutionAdapter` and a private sealed trait. A broker-backed adapter must not implement that simulation-only capability.
+- `VENUE_ADAPTER_CONTRACT.md` identifies missing shared surfaces including capability discovery, health/readiness, instrument specifications, event streaming and reconciliation snapshots.
+- `RULES.md` requires risk-before-execution, stable idempotency, exact decimals, fail-closed freshness, explicit unknown outcomes and no credential leakage.
+- `ROADMAP.md` currently records QOS-015C as in progress / deployment NO-GO. Later MT5 managed-host, demo-conformance and recovery/security gates are blocked.
+- `docs/EDGENEST_PLATFORM.md` describes MT5 managed connectivity as the current delivery sequence.
+
+**Consequence:** begin cTrader with a separate read-only demo connector and provider-validation work. Do not add broker order submission, alter the simulation-only trait, bypass the Rust risk/OMS boundary, or silently reorder the existing MT5/QOS roadmap. Any later shared live-execution contract requires its own reviewed design and release gate.
+
+### Python SDK decision and maintenance caveat
+
+Use Spotware's official Python SDK for the first isolated read-only proof of concept, subject to a dependency review.
+
+- Package: `ctrader-open-api` (import package: `ctrader_open_api`).
+- The SDK uses Twisted and asynchronous TCP; the official Python SDK does not support the WebSocket standard.
+- The Open API itself supports TCP and WebSocket, and its messages are language-neutral.
+- Initial research found PyPI `0.9.2` as the latest non-yanked release (published 2024-06-26); `0.9.3` is yanked. This is a material maintenance/security-review concern, not a reason to assume the package is unsafe or abandoned.
+- Pin the SDK in an optional dependency extra, keep it isolated, inspect transitive dependencies and security advisories, and test it against the currently supported Python runtime and current cTrader message definitions before enabling it in a deployment.
+
+If the official Python SDK proves incompatible or unmaintained for our requirements, alternatives are:
+1. Keep Python but implement the documented JSON protocol over a supported transport with a carefully tested client.
+2. Implement the cTrader Protobuf/JSON protocol in Rust behind the same adapter boundary.
+
+Do not choose Rust solely for performance before measuring a real bottleneck. Do not let the SDK's Twisted reactor leak across the Rust service boundary.
+
+### Initial package
+
+The first package lives under `adapters/ctrader-python/`. Its initial scaffold is intentionally limited to:
+
+- Demo-only configuration guard.
+- Optional, exactly pinned SDK extra.
+- Tests for required settings and live-mode rejection.
+- Documentation of the current non-functional scaffold and next steps.
+
+It does **not** yet implement OAuth, connect to cTrader, ingest account data, or submit trading operations. Those are subsequent tasks under GitHub issue #219.
+
+### First implementation issue
+
+Track Phase 0–1 in [GitHub issue #219](https://github.com/apostleoffinance/event-driven-trading-rs/issues/219). The first acceptance target is a repeatable, read-only cTrader demo connection with verified account identity, fresh account/instrument/quote data, safe heartbeat/reconnect/token refresh, redacted logs and versioned read-only events.
+
+No live account, order placement, order modification, cancellation, position closing or copy trading is in scope for this phase.
