@@ -73,7 +73,7 @@ cargo test -p persistence
 
 - **Trader product:** connect eligible accounts, submit one trade request, and inspect independently evaluated and reconciled account outcomes.
 - **Developer product:** expose versioned, tenant-scoped REST and event-stream APIs so external applications can use EdgeNest without using its frontend.
-- **Connectivity infrastructure:** build EdgeNest-managed MT5 terminal/gateway operations first; evaluate cTrader and other adapters later.
+- **Connectivity infrastructure:** the existing delivery gates in `docs/EDGENEST_PLATFORM.md` and `ROADMAP.md` continue to govern the managed MT5 milestone. The cTrader Open API direction, adapter design, provider qualification and phased integration plan are documented in [`docs/CTRADER_INTEGRATION_JOURNEY.md`](./docs/CTRADER_INTEGRATION_JOURNEY.md). Reconcile implementation sequencing explicitly before changing existing QOS gates; this document does not waive them.
 - **Shared safety boundary:** the Rust risk engine, OMS, adapter capability checks and reconciliation remain authoritative. A successful API response or socket write is not proof of a broker fill.
 - **Current status:** the developer API and managed gateway are target architecture, not a claim that public API endpoints or production connectivity are already implemented. See [`docs/EDGENEST_PLATFORM.md`](./docs/EDGENEST_PLATFORM.md) for the platform build guide, plus [`PRD.md`](./PRD.md), [`ARCHITECTURE.md`](./ARCHITECTURE.md), and [`ROADMAP.md`](./ROADMAP.md).
 
