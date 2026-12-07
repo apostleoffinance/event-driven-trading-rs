@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import { login, register, restoreSession } from "@/lib/auth/session";
+import { EDGENEST_LOGO_SRC } from "@/lib/brand-assets";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -30,7 +31,9 @@ export default function LoginPage() {
     try {
       if (mode === "register") await register(email, displayName, password);
       else await login(email, password);
-      router.replace("/");
+      const requested = new URLSearchParams(window.location.search).get("next");
+      const destination = requested && requested.startsWith("/") && !requested.startsWith("//") ? requested : "/";
+      router.replace(destination);
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Authentication failed.");
@@ -43,9 +46,7 @@ export default function LoginPage() {
     <main className="auth-layout">
       <section className="auth-card" aria-labelledby="auth-title">
         <div className="auth-brand">
-          <span className="auth-brand-mark">E</span>
-          <span>EDGENEST</span>
-          <span className="env-pill">PAPER</span>
+          <img className="auth-brand-logo" src={EDGENEST_LOGO_SRC} alt="EdgeNest" />
         </div>
         <header className="auth-heading">
           <span className="auth-eyebrow">SECURE WORKSPACE ACCESS</span>

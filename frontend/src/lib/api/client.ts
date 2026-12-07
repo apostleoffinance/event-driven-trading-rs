@@ -114,6 +114,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       return apiRequest<T>(path, { ...options, retryAuth: false });
     }
     clearSession();
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("edgenest:session-expired"));
   }
   if (!response.ok) {
     let message = `API request failed (${response.status})`;
