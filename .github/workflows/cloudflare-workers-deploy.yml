@@ -1,21 +1,7 @@
 name: Deploy EdgeNest Frontend to Cloudflare Workers
 
 on:
-  pull_request:
-    paths:
-      - ".github/workflows/cloudflare-workers-deploy.yml"
   workflow_dispatch:
-    inputs:
-      confirm_production_deploy:
-        description: "Confirm the M6 production rollout gates are closed."
-        required: true
-        type: boolean
-        default: false
-      release_evidence:
-        description: "HTTPS link to the approved release evidence record."
-        required: true
-        type: string
-
 permissions:
   contents: read
 
