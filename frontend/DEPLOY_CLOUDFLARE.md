@@ -40,6 +40,7 @@ MARKET_DATA_API_ORIGIN=https://edgenest-api.onrender.com
 ```
 
 The service-specific origins fall back to `API_GATEWAY_ORIGIN`. Keep values as HTTPS origins without path suffixes. Do not prefix them with `NEXT_PUBLIC_`; they are runtime-only Worker variables, not build variables. For local development, use loopback origins in `.dev.vars` as shown in `.dev.vars.example`.
+
 ## Temporary Workers URL
 Authenticate to Cloudflare, then deploy:
 ```bash
@@ -57,16 +58,17 @@ With `workers_dev: true`, Wrangler deploys to a temporary `https://edgenest-fron
 - Configure the four server-only BFF API origins as Worker Variables. Do not expose service origins through `NEXT_PUBLIC_*` build variables.
 - Do not store secrets in `NEXT_PUBLIC_*` variables.
 
-
 ## Dedicated Cloudflare-native CI validation Worker
 
-The repository now includes an isolated validation Worker configuration at `wrangler.ci.jsonc`. It is deliberately named `edgenest-ci-validation`; it is not the production/staging application Worker.
+The repository includes an isolated validation Worker configuration at `wrangler.ci.jsonc`, named `edgenest-ci-validation`. It is separate from the production/application Worker `edgenest-frontend`.
 
-The Workers Builds project is intended to:
-- run `npm run cloudflare:ci` from the `frontend/` root (clean install, lint, TypeScript typecheck, and OpenNext Cloudflare build);
-- deploy the main-branch result only to the isolated validation Worker;
-- create a Cloudflare Worker Preview for pull-request branches using `wrangler versions upload`;
-- let Cloudflare's GitHub integration publish build check runs and pull-request preview comments.
+Workers Builds is configured to:
+- run `npm run cloudflare:ci` from the `frontend/` root;
+- deploy main-branch builds only to `edgenest-ci-validation`;
+- create Cloudflare Worker Previews for pull-request branches using the documented `npx wrangler preview --config wrangler.ci.jsonc` command;
+- publish native build check runs and PR preview comments through Cloudflare's GitHub integration.
+
+The build watch paths include `frontend/**`, `scripts/**`, and `adapters/mt5-python/**` because the CI command executes tests from all three locations. Changes to those test inputs must trigger validation.
 
 ### One-time provisioning
 
@@ -77,7 +79,7 @@ The Workers Builds project is intended to:
    ```
    This creates only `edgenest-ci-validation`; it does not deploy `edgenest-frontend`.
 3. Create a Workers Builds build token for that Worker in Cloudflare Dashboard → Workers & Pages → `edgenest-ci-validation` → Settings → Builds.
-4. Create a **user-owned** Cloudflare API token with Account → Workers Builds Configuration: Edit and Workers Scripts: Read for the target account. The Builds API rejects account-owned tokens for this configuration API.
+4. Create a **user-owned** Cloudflare API token with Account → Workers Builds Configuration: Edit and Workers Scripts: Read for the EdgeNest account. The Builds API rejects account-owned tokens for this configuration API.
 5. From the repository root, configure the Git integration:
    ```bash
    export CF_ACCOUNT_ID="..."
@@ -86,20 +88,20 @@ The Workers Builds project is intended to:
    bash scripts/cloudflare-ci/configure-workers-builds.sh
    ```
 
-The setup script discovers the immutable Worker tag and GitHub repository/account IDs, then creates or updates the Workers Builds configuration. It does not read or print token values.
+The setup script discovers the immutable Worker tag and GitHub repository/account IDs, then creates or updates the Workers Builds configuration. It does not print token values.
 
 ### Validation scope and safety
 
-- Pull-request builds produce previews for the isolated validation Worker. They do not deploy the EdgeNest production Worker.
-- Main-branch builds update only the isolated validation Worker.
+- Pull-request builds create isolated Previews for `edgenest-ci-validation`; they do not deploy the EdgeNest production Worker.
+- Main-branch builds deploy only `edgenest-ci-validation`.
 - The validation command runs frontend lint, TypeScript typecheck, OpenNext Cloudflare compilation, QOS-020 guard negative tests, MT5 registry and Python adapter contracts, TraderOS migration unit tests, and workspace release preflight.
-- A green Cloudflare check proves only those frontend and portable Python/shell gates. It does **not** certify Rust, Python, QOS-020/PostgreSQL, native Windows/macOS MT5, browser acceptance, or encrypted backups.
-- Do not make those other checks optional or mark them passed. Keep them explicitly outstanding until a supported Cloudflare execution target exists.
+- A green Cloudflare check proves only those frontend and portable Python/shell gates. It does **not** certify Rust, QOS-020/PostgreSQL integration, native Windows/macOS MT5, browser acceptance, or encrypted backups.
+- Do not mark omitted tests as passed. Keep them explicitly outstanding until a supported execution target exists.
 - Do not copy production API secrets into this validation Worker. It is a build/preview artifact, not a live EdgeNest environment.
 
 ## Production domain (later)
 After purchasing and adding `edgenest.com` to Cloudflare:
-- attach `app.edgenest.com` as a custom domain to this Worker;
+- attach `app.edgenest.com` as a custom domain to the application Worker;
 - configure DNS through Cloudflare (avoid manually proxying a conflicting Worker route);
 - add WAF rules and rate limits at the edge;
 - verify TLS, redirects, and API origins before public launch.
@@ -108,4 +110,4 @@ After purchasing and adding `edgenest.com` to Cloudflare:
 - The frontend uses API-backed data only; it does not seed or fabricate trading accounts, positions, orders, or events. A successful Worker deployment does not make broker execution or backend services live.
 - Do not expose broker credentials, MT5 secrets, database URLs, or auth secrets to browser code or `NEXT_PUBLIC_*` variables.
 - WAF/rate limiting must be configured on the relevant Cloudflare zone/hostname once the domain exists. Worker-level throttling can be added for specific endpoints, but edge rules require Cloudflare account/zone access.
-- Deployment requires Cloudflare authentication. The GitHub repo connection alone does not authorize this workspace to deploy into the user's Cloudflare account.
+- Deployment requires Cloudflare authentication. The Git repo connection alone does not authorize this workspace to deploy into the user's Cloudflare account.
