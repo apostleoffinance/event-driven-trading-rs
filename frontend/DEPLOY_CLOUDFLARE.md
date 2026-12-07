@@ -92,8 +92,8 @@ The setup script discovers the immutable Worker tag and GitHub repository/accoun
 
 - Pull-request builds produce previews for the isolated validation Worker. They do not deploy the EdgeNest production Worker.
 - Main-branch builds update only the isolated validation Worker.
-- The validation command runs frontend lint, TypeScript typecheck, and OpenNext Cloudflare compilation.
-- A green Cloudflare check proves only those frontend build gates. It does **not** certify Rust, Python, QOS-020/PostgreSQL, native Windows/macOS MT5, browser acceptance, or encrypted backups.
+- The validation command runs frontend lint, TypeScript typecheck, OpenNext Cloudflare compilation, QOS-020 guard negative tests, MT5 registry and Python adapter contracts, TraderOS migration unit tests, and workspace release preflight.
+- A green Cloudflare check proves only those frontend and portable Python/shell gates. It does **not** certify Rust, Python, QOS-020/PostgreSQL, native Windows/macOS MT5, browser acceptance, or encrypted backups.
 - Do not make those other checks optional or mark them passed. Keep them explicitly outstanding until a supported Cloudflare execution target exists.
 - Do not copy production API secrets into this validation Worker. It is a build/preview artifact, not a live EdgeNest environment.
 
