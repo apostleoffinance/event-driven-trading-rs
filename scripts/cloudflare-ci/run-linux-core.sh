@@ -23,13 +23,6 @@ RUN_ID=""
 cleanup() {
   status=$?
   if [[ -n "$MANIFEST" && -f "$MANIFEST" ]]; then
-    python - "$MANIFEST" <<'PY' || true
-import json, sys
-from pathlib import Path
-m = json.loads(Path(sys.argv[1]).read_text())
-print(m["project"])
-print(m["compose_file"])
-PY
     readarray -t identity < <(python - "$MANIFEST" <<'PY'
 import json, sys
 from pathlib import Path
@@ -37,12 +30,11 @@ m = json.loads(Path(sys.argv[1]).read_text())
 print(m["project"])
 print(m["compose_file"])
 PY
-)
+    )
     if [[ "${#identity[@]}" -eq 2 ]]; then
       docker compose --project-name "${identity[0]}" --file "${identity[1]}" down --volumes --remove-orphans || true
     fi
-    runtime_dir="$(dirname "$(dirname "$MANIFEST")")"
-    rm -rf -- "$runtime_dir"
+    rm -rf -- "$(dirname "$MANIFEST")"
   fi
   rm -f "$OUTPUT_FILE"
   exit "$status"
