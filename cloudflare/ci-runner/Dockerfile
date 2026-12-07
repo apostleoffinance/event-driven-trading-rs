@@ -1,7 +1,7 @@
 # Cloudflare Containers Linux CI image.
 # Build/deploy this image with the Durable Object scheduling policy so Docker-in-Docker
 # can provision the isolated QOS-020 PostgreSQL test database.
-FROM docker:dind
+FROM docker:27-dind
 
 SHELL ["/bin/sh", "-eux", "-c"]
 
@@ -40,6 +40,7 @@ RUN curl --proto '=https' --tlsv1.2 --fail --location https://sh.rustup.rs \
           --default-toolchain 1.99.1 --component rustfmt,clippy
 
 RUN python3 -m venv /opt/ci-venv \
+    && python -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version' \
     && python --version \
     && node --version \
     && cargo --version \
