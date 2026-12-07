@@ -73,7 +73,7 @@ The Workers Builds project is intended to:
 1. Install/authorize the Cloudflare Workers & Pages GitHub App for `apostleoffinance/event-driven-trading-rs`.
 2. From `frontend/`, deploy the isolated validation Worker once:
    ```bash
-   npx wrangler deploy --config wrangler.ci.jsonc
+   npm ci && npm run cloudflare:build && npx wrangler deploy --config wrangler.ci.jsonc
    ```
    This creates only `edgenest-ci-validation`; it does not deploy `edgenest-frontend`.
 3. Create a Workers Builds build token for that Worker in Cloudflare Dashboard → Workers & Pages → `edgenest-ci-validation` → Settings → Builds.
