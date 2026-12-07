@@ -1,3 +1,7 @@
+# Cloudflare Workers Builds-compatible Linux validation image is not used on Free.
+# Workers Builds has its own managed Ubuntu build image. This Dockerfile is retained
+# only as a future Workers Paid Container runner definition; do not use it in the
+# Free-tier staging pipeline.
 # Cloudflare Containers Linux CI image.
 # Build/deploy this image with the Durable Object scheduling policy so Docker-in-Docker
 # can provision the isolated QOS-020 PostgreSQL test database.
