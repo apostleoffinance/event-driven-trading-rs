@@ -18,6 +18,16 @@ if [[ ! "$EDGENEST_GIT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
   exit 2
 fi
 
+# Start Docker inside the Container. Docker-in-Docker requires the Durable Object scheduling policy.
+dockerd-entrypoint.sh dockerd >/tmp/edgenest-dockerd.log 2>&1 &
+DOCKERD_PID=$!
+for attempt in $(seq 1 60); do
+  if docker info >/dev/null 2>&1; then break; fi
+  if ! kill -0 "$DOCKERD_PID" 2>/dev/null; then cat /tmp/edgenest-dockerd.log >&2 || true; exit 1; fi
+  sleep 1
+done
+docker info >/dev/null || { cat /tmp/edgenest-dockerd.log >&2 || true; echo 'Docker daemon did not become ready.' >&2; exit 1; }
+
 mkdir -p /workspace
 if [[ -d /workspace/.git ]]; then
   git -C /workspace fetch --no-tags origin "$EDGENEST_GIT_SHA"
