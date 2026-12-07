@@ -62,6 +62,16 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   }, [pathname]);
 
   useEffect(() => {
+    const onSessionExpired = () => {
+      setAuthenticated(false);
+      setAuthResolved(true);
+      router.replace("/login");
+    };
+    window.addEventListener("edgenest:session-expired", onSessionExpired);
+    return () => window.removeEventListener("edgenest:session-expired", onSessionExpired);
+  }, [router]);
+
+  useEffect(() => {
     if (authResolved && !authenticated && pathname !== "/login") {
       const next = pathname && pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : "";
       router.replace(`/login${next}`);
