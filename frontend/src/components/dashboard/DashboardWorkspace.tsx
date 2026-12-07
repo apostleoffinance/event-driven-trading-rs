@@ -13,14 +13,14 @@ import { formatPerformanceValue, usePerformanceDisplay } from "@/features/perfor
 import type { Account, Order, PortfolioSnapshot, Position, RiskOverview, TradingEvent } from "@/types/domain";
 
 type Period = "7d" | "30d" | "90d" | "ytd" | "all";
-type WidgetKey = "performance" | "risk" | "execution" | "accounts" | "positions" | "activity" | "orders";
+type WidgetKey = "performance" | "risk" | "execution" | "positions" | "activity" | "orders";
 type SavedLayout = { id: string; name: string; accountId: string; period: Period; visible: WidgetKey[] };
 const WIDGETS: { key: WidgetKey; label: string }[] = [
-  { key: "performance", label: "Performance" }, { key: "risk", label: "Risk overview" }, { key: "execution", label: "Execution accounts" },
-  { key: "accounts", label: "Journal accounts" }, { key: "positions", label: "Open positions" },
+  { key: "performance", label: "Performance" }, { key: "risk", label: "Risk overview" }, { key: "execution", label: "Broker portfolio" },
+  { key: "positions", label: "Open positions" },
   { key: "activity", label: "Recent activity" }, { key: "orders", label: "Recent orders" },
 ];
-const DEFAULT_VISIBLE: WidgetKey[] = ["performance", "risk", "execution", "accounts", "positions", "activity", "orders"];
+const DEFAULT_VISIBLE: WidgetKey[] = ["performance", "risk", "execution", "positions", "activity", "orders"];
 const LAYOUTS_KEY = "edgenest.dashboard.layouts.v1";
 
 function dateRange(period: Period): { from?: string; to?: string } {
@@ -43,7 +43,6 @@ function dateRange(period: Period): { from?: string; to?: string } {
   };
 }
 function finite(value: string | number | null | undefined) { const n = Number(value); return Number.isFinite(n) ? n : 0; }
-function accountSummaryLabel(account: JournalAccount) { return [account.broker || "Journal", account.account_type, account.currency].filter(Boolean).join(" · "); }
 function isSavedLayout(value: unknown): value is SavedLayout {
   if (!value || typeof value !== "object") return false;
   const item = value as Record<string, unknown>;
@@ -133,7 +132,7 @@ export function DashboardWorkspace({
     <header className="dashboard-heading">
       <div><div className="dashboard-eyebrow">COMMAND CENTER</div><h1>Your trading dashboard</h1><p>Performance, risk and account activity.</p></div>
       <div className="dashboard-toolbar">
-        <label className="dashboard-filter"><span>Account</span><select value={selectedAccount} onChange={e=>{setSelectedAccount(e.target.value);setSelectedLayout("");}}><option value="all">All Journal accounts</option>{journalAccounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+        <label className="dashboard-filter"><span>Account</span><select value={selectedAccount} onChange={e=>{setSelectedAccount(e.target.value);setSelectedLayout("");}}><option value="all">All accounts</option>{journalAccounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
         <label className="dashboard-filter"><span>Period</span><select value={period} onChange={e=>{setPeriod(e.target.value as Period);setSelectedLayout("");}}><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option><option value="ytd">Year to date</option><option value="all">All time</option></select></label>
         <button className="btn" type="button" onClick={()=>setCustomizing(v=>!v)} aria-expanded={customizing}>{customizing ? "Done customizing" : "Customize"}</button>
       </div>
@@ -194,7 +193,12 @@ export function DashboardWorkspace({
         <div className="dashboard-panel-heading"><div><h2>Performance overview</h2><p>{selectedAccountData ? activeAccounts[0]?.name + " · " + (range.from ? range.from + " to " + range.to : "All time") : "Select a single account to inspect cumulative realised P&L and drawdown."}</p></div><Link href="/analytics" className="dashboard-text-link">Open Analytics Lab ↗</Link></div>
         {activeQueryResults.some(q=>q?.isLoading) ? <div className="dashboard-chart-empty">Calculating Journal performance…</div> :
           selectedAccountData && selectedAccountData.equity_curve.length ? <JournalEquityCurve analytics={selectedAccountData} currency={activeAccounts[0]?.currency || "USD"} startingBalance={Number(activeAccounts[0]?.initial_balance||0)}/> :
-          <>{activeAccounts.length > 1 ? <div className="dashboard-account-comparison">{activeAccounts.map((account,index)=>{const stats=analyticsQueries[index]?.data;return <div className="dashboard-comparison-row" key={account.id}><div><strong>{account.name}</strong><small>{account.currency} · {stats?.trade_count ?? "—"} closed trades</small></div><strong className={stats?(finite(stats.net_profit)>=0?"pos":"neg"):""}>{stats?showMoney(stats.net_profit,account.currency):"—"}</strong><button type="button" className="dashboard-text-link" onClick={()=>setSelectedAccount(account.id)}>Inspect ↗</button></div>;})}</div> : <div className="dashboard-chart-empty"><strong>{activeAccounts.length === 0 ? "No Journal accounts yet" : "No equity history for this period"}</strong><span>Record or import closed trades to build your performance history.</span>{activeAccounts.length === 0 ? <Link href="/journal" className="btn primary">Create Journal account</Link> : null}</div>}</>}
+          <div className="dashboard-chart-empty dashboard-all-accounts-state">
+            <span className="dashboard-insight-mark" aria-hidden="true">↗</span>
+            <strong>{activeAccounts.length === 0 ? "Your trading history starts here" : activeAccounts.length > 1 ? "All accounts overview" : "No equity history for this period"}</strong>
+            <span>{activeAccounts.length === 0 ? "Create or import a Journal account to start tracking your performance." : activeAccounts.length > 1 ? "Your summary metrics reflect every selected account. Choose one account from the selector above to inspect its individual equity curve. Separate account currencies are never combined into a misleading chart." : "Record or import closed trades to build your performance history."}</span>
+            {activeAccounts.length === 0 ? <Link href="/journal" className="btn primary">Create Journal account</Link> : null}
+          </div>}
       </article>
       {isVisible("risk") ? <article className="panel dashboard-panel dashboard-risk">
         <div className="dashboard-panel-heading"><div><h2>Risk overview</h2><p>Execution risk controls and account health</p></div><Link href="/risk" className="dashboard-text-link">Risk Center ↗</Link></div>
@@ -208,23 +212,13 @@ export function DashboardWorkspace({
     </section> : null}
 
     {isVisible("execution") ? <section className="panel dashboard-panel dashboard-accounts">
-      <div className="dashboard-panel-heading"><div><h2>Execution accounts</h2><p>Broker-connected balances, equity and connection health — not Journal estimates.</p></div><Link href="/accounts" className="dashboard-text-link">Manage accounts ↗</Link></div>
-      {executionConnected ? <>
-        {portfolio ? <div className="dashboard-execution-totals"><div><small>Portfolio equity</small><strong>{showMoney(portfolio.totalEquity)}</strong></div><div><small>Available capital</small><strong>{showMoney(portfolio.availableCapital)}</strong></div><div><small>Daily P&amp;L</small><strong className={finite(portfolio.dailyPnl)>=0?"pos":"neg"}>{showMoney(portfolio.dailyPnl)}</strong></div><div><small>Gross exposure</small><strong>{showMoney(portfolio.grossExposure)}</strong></div></div> : <p className="muted">Broker portfolio values are currently unavailable.</p>}
-        <div className="dashboard-execution-account-list">{executionAccounts.map(account=><div className="dashboard-execution-account" key={account.id}><div><strong>{account.name}</strong><span>{account.venueName} · {account.environment} · {account.type}</span></div><div><small>Equity</small><strong>{showMoney(account.equity)}</strong></div><div><small>Daily P&amp;L</small><strong className={finite(account.dailyPnl)>=0?"pos":"neg"}>{showMoney(account.dailyPnl)}</strong></div><div><small>Connection</small><StatusBadge tone={account.connectionStatus==="HEALTHY"?"ok":account.connectionStatus==="DISCONNECTED"||account.connectionStatus==="ERROR"?"bad":"warn"}>{account.connectionStatus}</StatusBadge></div></div>)}</div>
-      </> : <div className="dashboard-empty-inline"><span>No execution account connected. Your Journal accounts and historical performance remain available independently.</span><Link href="/accounts" className="btn primary">Set up execution account</Link></div>}
-    </section> : null}
-
-    {isVisible("accounts") ? <section className="panel dashboard-panel dashboard-accounts">
-      <div className="dashboard-panel-heading"><div><h2>Journal accounts</h2><p>Recorded and imported trading history — separate from broker-reported balances and equity.</p></div><div className="dashboard-link-group"><Link href="/journal" className="dashboard-text-link">Open Journal ↗</Link><Link href="/analytics" className="dashboard-text-link">Analytics Lab ↗</Link></div></div>
-      {accountsQuery.isLoading ? <p className="muted">Loading accounts…</p> : journalAccounts.length ? <div className="dashboard-account-grid">{journalAccounts.map(account=>{
-        const index=journalAccounts.findIndex(a=>a.id===account.id); const query=analyticsQueries[index]; const stats=query?.data;
-        return <button type="button" className={"dashboard-account-card"+(selectedAccount===account.id?" selected":"")} key={account.id} onClick={()=>setSelectedAccount(selectedAccount===account.id?"all":account.id)}>
-          <div className="dashboard-account-top"><div><strong>{account.name}</strong><span>{accountSummaryLabel(account)}</span></div><StatusBadge tone={query?.isError?"warn":query?.isLoading||!stats?"info":"ok"}>{query?.isError?"Unavailable":query?.isLoading||!stats?"Loading":account.linked_trading_account_id?"Linked":"Journal only"}</StatusBadge></div>
-          <div className="dashboard-account-metrics"><div><small>Closed trades</small><strong>{stats?.trade_count ?? "—"}</strong></div><div><small>Net P&amp;L</small><strong className={stats ? finite(stats.net_profit)>=0?"pos":"neg":""}>{stats?showMoney(stats.net_profit,account.currency):"—"}</strong></div><div><small>Win rate</small><strong>{stats?.win_rate_percent == null?"—":Number(stats.win_rate_percent).toFixed(1)+"%"}</strong></div></div>
-          <span className="dashboard-account-footer">{selectedAccount===account.id?"Selected · click to clear":"View account performance →"}</span>
-        </button>;
-      })}</div> : <div className="dashboard-empty-inline"><span>No Journal accounts yet.</span><Link href="/journal" className="btn primary">Create or import history</Link></div>}
+      <div className="dashboard-panel-heading"><div><h2>Broker portfolio</h2><p>Broker-reported capital and exposure, kept separate from Journal performance.</p></div><Link href="/accounts" className="dashboard-text-link">Manage connections ↗</Link></div>
+      {executionConnected ? portfolio ? <div className="dashboard-execution-totals">
+        <div><small>Portfolio equity</small><strong>{showMoney(portfolio.totalEquity)}</strong></div>
+        <div><small>Available capital</small><strong>{showMoney(portfolio.availableCapital)}</strong></div>
+        <div><small>Daily P&amp;L</small><strong className={finite(portfolio.dailyPnl)>=0?"pos":"neg"}>{showMoney(portfolio.dailyPnl)}</strong></div>
+        <div><small>Gross exposure</small><strong>{showMoney(portfolio.grossExposure)}</strong></div>
+      </div> : <p className="muted">Broker portfolio values are currently unavailable.</p> : <div className="dashboard-empty-inline"><span>No execution account is connected. Your Journal analytics remain available independently.</span><Link href="/accounts" className="btn primary">Connect an account</Link></div>}
     </section> : null}
 
     {isVisible("positions") || isVisible("activity") ? <section className="dashboard-bottom-grid">
