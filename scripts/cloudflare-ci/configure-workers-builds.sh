@@ -64,15 +64,15 @@ payload="$(jq -n \
       build_command: "npm run cloudflare:ci",
       deploy_command: "npx wrangler deploy --config wrangler.ci.jsonc",
       build_token_uuid: $build_token,
-      path_includes: ["frontend/**"]
+      path_includes: ["frontend/**", "scripts/**", "adapters/mt5-python/**"]
     },
     previews_enabled: true,
     previews_base_config: {
       root_directory: "frontend",
       build_command: "npm run cloudflare:ci",
-      deploy_command: "npx wrangler versions upload --config wrangler.ci.jsonc",
+      deploy_command: "npx wrangler preview --config wrangler.ci.jsonc",
       build_token_uuid: $build_token,
-      path_includes: ["frontend/**"]
+      path_includes: ["frontend/**", "scripts/**", "adapters/mt5-python/**"]
     }
   }')"
 
@@ -92,4 +92,4 @@ jq -e '.success == true' <<<"$response" >/dev/null || {
 }
 echo "Workers Builds configuration ${action} for edgenest-ci-validation."
 echo "Production branch: main (deploys only the isolated validation Worker)."
-echo "Pull requests: isolated Worker Previews; no production EdgeNest Worker is deployed."
+echo "Pull requests: Cloudflare Worker Previews; no production EdgeNest Worker is deployed."
