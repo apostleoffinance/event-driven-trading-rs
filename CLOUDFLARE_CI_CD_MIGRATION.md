@@ -1,6 +1,6 @@
 # EdgeNest Cloudflare-Only CI/CD Migration
 
-**Status:** Architecture and migration baseline  
+**Status:** Free-tier implementation plan and migration baseline  
 **Target:** Cloudflare-native build, validation, browser acceptance, artifact storage, scheduled backup, and deployment orchestration  
 **Source control:** GitHub remains the source-code and pull-request system  
 **Safety:** Staging-first. Do not merge, deploy, promote, or delete existing GitHub Actions workflows until replacement checks have passed.
@@ -12,19 +12,19 @@ Adopt Cloudflare as the primary execution and delivery platform. Do not introduc
 Cloudflare services are assigned as follows:
 
 - **Workers Builds:** Git-connected Worker builds, branch previews, frontend compilation, and deployment/version upload.
-- **Cloudflare Containers:** General-purpose Linux CI execution for Rust, Python, Node.js, PostgreSQL integration tests, packaging, and scheduled CLI jobs. This is the general-purpose runner layer; Containers require Workers Paid.
+- **Cloudflare Containers:** Optional general-purpose Linux CI execution for Rust, Python, Node.js, PostgreSQL integration tests, packaging, and scheduled CLI jobs. Containers require Workers Paid and MUST NOT be used for the user's current Free-tier account.
 - **Cloudflare Browser Run:** Remote Chromium sessions for Playwright-based browser acceptance. The existing six-viewport acceptance must be adapted to remote CDP/Playwright; do not assume local Chromium is available in Workers Builds.
 - **Cloudflare R2:** Test reports, screenshots, build artifacts, and encrypted database backup objects.
-- **Workers, Durable Objects, Queues and Cron Triggers:** Webhook intake, job orchestration, status reporting, scheduled work, and retry coordination.
+- **Workers, Durable Objects, Queues and Cron Triggers:** Webhook intake, lightweight orchestration, status reporting and scheduled coordination. Keep orchestration within Free-plan limits; do not assume a Worker can act as an unrestricted long-running VM.
 - **GitHub:** Repository, branches, pull requests, review, and commit/check status display only. GitHub Actions must not remain an execution dependency after cutover.
 
 ## 2. Important platform constraints
 
-Cloudflare Workers Builds is not by itself a replacement for every runner:
+Cloudflare Free-tier constraints change the implementation choice. Workers Builds is the available managed Linux execution option for Worker builds, but it is not by itself a replacement for every runner:
 
 - Free Workers Builds allowance: 3,000 build minutes/month, one concurrent build, 20-minute build timeout, Ubuntu 24.04 x86_64, 2 vCPU, 8 GB RAM and 20 GB disk.
 - Workers Builds preinstalls Node.js, Python, Go and common Linux build tools. Rust can be installed with rustup as part of a build, but toolchain setup and compilation time must be measured.
-- Cloudflare Containers are available on Workers Paid. Containers can run full Linux workloads and Docker-in-Docker when using the Durable Object scheduling policy. This is the correct place for Docker Compose and the isolated QOS-020 PostgreSQL test instance.
+- Cloudflare Containers are unavailable on the user's current Free plan (Workers Paid required). Do not deploy the Container runner, Docker-in-Docker or QOS-020 PostgreSQL service there. Revisit this lane only after the account plan changes.
 - Browser Run is available on Free and Paid. Free includes 10 browser minutes/day and 3 concurrent browsers; Paid includes 10 browser hours/month and an average of 10 concurrent browsers before overage. Close sessions explicitly.
 - Containers are Linux VMs, not native Windows or macOS hosts. Windows PowerShell syntax can potentially be checked with PowerShell Core on Linux; Windows binaries can potentially be cross-compiled. Those approaches require validation before replacing native checks.
 - A real macOS terminal integration or real Windows MetaTrader 5 terminal acceptance cannot be represented as a native OS test inside a Linux Container. Keep those as explicit hardware/terminal acceptance gates until a Cloudflare-hosted supported execution target exists. Do not mark them passed based on emulation or portable unit tests.
@@ -68,8 +68,8 @@ Pin and run:
 - Rust 1.99.1 with rustfmt and Clippy.
 - Python 3.12 for QOS-020 guards, MT5 registry, adapter, TraderOS migration and workspace preflight.
 - Node.js 22 for frontend lint, typecheck and Cloudflare build.
-- PostgreSQL 16 using the exact image digest already pinned by QOS-020.
-- Docker Compose with the current QOS-020 identity, loopback binding, role privilege and cleanup checks preserved.
+- PostgreSQL 16 using the exact image digest already pinned by QOS-020 only in a supported Container/VM runner; this is not executable on the current Free plan.
+- Docker Compose with the current QOS-020 identity, loopback binding, role privilege and cleanup checks preserved only in that supported runner.
 
 Do not point SQLx tests at production, staging, or a shared developer database.
 
@@ -99,22 +99,21 @@ Do not point SQLx tests at production, staging, or a shared developer database.
 
 ## 6. Staging-only rollout sequence
 
-### Phase 0 — Baseline and prerequisites
+### Phase 0 — Baseline and Free-tier prerequisites
 
 - Record the current workflow inventory and required check names.
-- Confirm Cloudflare Workers Paid is enabled before using Containers.
-- Create a dedicated staging CI Worker, Container image and R2 evidence bucket/prefix.
+- Confirm the account is Free. Use Workers Builds for supported jobs only. Do not design around Containers unless the account moves to Workers Paid.
+- Create a dedicated staging Worker and R2 evidence prefix. Do not create a Container runner on Free.
 - Create a GitHub App with only repository metadata/read and commit status/check write permissions.
 - Store webhook secret, GitHub App credentials, Browser Run token (if using REST/CDP), R2 credentials and database credentials as Cloudflare secrets.
 - Do not copy production secrets into preview builds.
 
-### Phase 1 — Linux CI runner
+### Phase 1 — Free-tier managed build lanes
 
-- Build the Container image with pinned Rust, Python, Node.js, PostgreSQL client, Docker CLI/daemon and required utilities.
-- Implement webhook signature verification, replay protection, idempotency and per-commit job state.
-- Implement Rust, Python, frontend and workspace-preflight lanes.
-- Port QOS-020 provisioning to the isolated Container environment without weakening any identity or cleanup assertions.
-- Publish a GitHub commit status for each run.
+- Connect Workers Builds to a dedicated staging Worker and configure supported Node/Python/Rust commands within its build limits.
+- Separate independent workflows into build projects/lane definitions only where Workers Builds supports the required Git event and preview semantics.
+- Keep QOS-020 Docker/PostgreSQL integration tests outside Workers Builds on Free; do not silently skip them or report them as passed.
+- Publish or verify commit/deployment status visibility for each supported build.
 - Compare results against the existing workflows on the same commit.
 
 ### Phase 2 — Browser acceptance
@@ -172,7 +171,7 @@ The migration is complete only when:
 - Production deployment remains explicitly approved.
 - Only after these conditions are met are GitHub Actions workflows retired.
 
-## 8. Cloudflare dashboard configuration
+## 8. Cloudflare dashboard configuration (Free-tier path)
 
 Workers Builds settings are configured in the Cloudflare dashboard/API, not solely by committing a YAML workflow.
 
@@ -185,7 +184,7 @@ For the dedicated staging Worker:
 - Production deploy command for staging Worker: `npx wrangler deploy` only on the dedicated staging branch/environment.
 - Production Worker must be a separate Worker integration with explicit release controls; do not connect feature branches to the production Worker with a full deploy command.
 
-The Cloudflare CI Orchestrator and Containers runner are separate from the frontend Workers Builds project. They own general CI and scheduled backup work.
+The Free-tier path uses Workers Builds for commands that fit its managed build environment. A bespoke Orchestrator Worker may coordinate webhooks/status updates, but cannot replace a long-lived Linux Container. PostgreSQL Docker integration, Windows/macOS native workloads and a full scheduled backup runtime remain blocked until an execution environment with the required capabilities is available.
 
 ## 9. Official Cloudflare references
 
@@ -197,3 +196,18 @@ The Cloudflare CI Orchestrator and Containers runner are separate from the front
 - Containers: https://developers.cloudflare.com/containers/
 - Docker-in-Docker in Containers: https://developers.cloudflare.com/containers/faq/
 - Cron Container: https://developers.cloudflare.com/containers/examples/cron/
+
+
+## 10. Explicit Free-plan decision log
+
+The user confirmed the Cloudflare account is currently Free.
+
+Therefore:
+- No Cloudflare Container runner should be deployed or represented as available.
+- The current Docker-in-Docker runner image is documentation-only/future Paid-plan material.
+- Workers Builds can run the frontend build and compatible CLI checks, but the 20-minute timeout and managed build-image capabilities must be respected.
+- QOS-020 Docker Compose/PostgreSQL integration tests are not considered migrated or passed on Free.
+- Native Windows and macOS checks are not considered migrated or passed.
+- Encrypted Neon backup execution cannot be migrated merely by scheduling a Worker; preserve the current backup until a capable secure execution path is validated.
+- GitHub Actions workflows remain enabled as a safety fallback, even if current account billing prevents their runners from starting. Do not delete workflows or declare cutover complete.
+- Before disabling any existing workflow, provide an explicit job-by-job status mapping and evidence for a successful replacement on the same commit.
