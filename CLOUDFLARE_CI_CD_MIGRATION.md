@@ -231,7 +231,7 @@ This means:
 The first executable Free-tier replacement is now prepared in the repository:
 
 - `frontend/wrangler.ci.jsonc` defines a dedicated Worker named `edgenest-ci-validation`; it is isolated from `edgenest-frontend`.
-- `frontend/package.json` exposes `cloudflare:ci`, which runs a clean npm install, lint, TypeScript typecheck, and OpenNext Cloudflare build.
+- `frontend/package.json` exposes `cloudflare:ci`, which runs a clean npm install, lint, TypeScript typecheck, OpenNext Cloudflare build, then invokes `scripts/cloudflare-ci/run-free-tier-portable.sh`.
 - `scripts/cloudflare-ci/configure-workers-builds.sh` provisions the Workers Builds Git integration idempotently using the Cloudflare Builds API.
 - `frontend/DEPLOY_CLOUDFLARE.md` documents the one-time Cloudflare authorization and setup steps.
 
@@ -252,6 +252,6 @@ The Builds configuration API explicitly requires a user-owned token; an account-
 Until the one-time Cloudflare account setup has been run and a build is observed:
 - The lane is implemented in source but is **not yet provisioned or executed**.
 - Do not report a Cloudflare check as passed.
-- The lane covers frontend lint, typecheck and OpenNext build only.
-- Rust workspace/QOS-020 PostgreSQL, Python contracts, native Windows/macOS MT5, Browser Run acceptance, and backup/restore validation remain outstanding and must not be represented as passed.
+- The lane covers frontend lint, typecheck, OpenNext build, QOS-020 guard negative tests, MT5 registry/Python adapter contracts, TraderOS migration unit tests, and workspace release preflight.
+- Rust workspace format/check/test/Clippy and QOS-020 isolated PostgreSQL integration, native Windows/macOS MT5, Browser Run acceptance, and backup/restore validation remain outstanding and must not be represented as passed.
 - The validation Worker is not a production or staging application deployment and receives no production secrets.
