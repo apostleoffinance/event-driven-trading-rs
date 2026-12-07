@@ -1,51 +1,104 @@
 "use client";
-import { EventStreamProvider, useSharedEventStream } from "@/features/events/EventStreamProvider";
+
+import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { QueryProvider } from "@/features/query/QueryProvider";
 import { ThemeProvider } from "@/features/theme/ThemeProvider";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Topbar } from "@/components/layout/Topbar";
-import { PublicLandingPage } from "@/components/landing/PublicLandingPage";
-import { useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
 import { hasSession, restoreSession } from "@/lib/auth/session";
 import { EDGENEST_SYMBOL_SRC } from "@/lib/brand-assets";
 import { PerformanceDisplayProvider } from "@/features/performance/PerformanceDisplayProvider";
 import { OrganizationProvider } from "@/features/organization/OrganizationProvider";
 import { WorkspaceProvider } from "@/features/workspace/WorkspaceProvider";
+import { EventStreamProvider, useSharedEventStream } from "@/features/events/EventStreamProvider";
 
-function ShellInner({ children }: { children: React.ReactNode }) {
+function AuthCheckingScreen() {
+  return (
+    <main className="auth-checking" role="status" aria-label="Checking your EdgeNest session">
+      <img src={EDGENEST_SYMBOL_SRC} alt="" width={58} height={50} />
+      <span>SECURE WORKSPACE ACCESS</span>
+    </main>
+  );
+}
+
+function AuthenticatedWorkspace({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const stream = useSharedEventStream();
+
+  return (
+    <div className={`app-shell${collapsed ? " collapsed" : ""}`}>
+      <Topbar collapsed={collapsed} eventConnected={stream.connected} onToggleCollapse={() => {
+        if (typeof window !== "undefined" && window.matchMedia("(max-width: 900px)").matches) {
+          setMobileOpen(value => !value);
+        } else {
+          setCollapsed(value => !value);
+        }
+      }} />
+      <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} onNavigate={() => setMobileOpen(false)} />
+      <main className="main">{children}</main>
+    </div>
+  );
+}
+
+function ShellInner({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
   const [authResolved, setAuthResolved] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
-  const pathname = usePathname();
-  const stream = useSharedEventStream();
+
   useEffect(() => {
     let active = true;
+    setAuthResolved(false);
     const initialize = async () => {
-      await restoreSession();
-      if (active) { setAuthenticated(hasSession()); setAuthResolved(true); }
+      const user = await restoreSession();
+      if (!active) return;
+      setAuthenticated(Boolean(user) && hasSession());
+      setAuthResolved(true);
     };
     void initialize();
     return () => { active = false; };
   }, [pathname]);
 
-  if (pathname === "/login") return <div className="auth-page">{children}</div>;
-  if (pathname === "/" && authResolved && !authenticated) return <PublicLandingPage />;
-  if (pathname === "/" && !authResolved) return <div className="landing-boot" aria-label="Loading EdgeNest"><img className="landing-boot-symbol" src={EDGENEST_SYMBOL_SRC} alt="" width={85} height={72} /></div>;
+  useEffect(() => {
+    if (authResolved && !authenticated && pathname !== "/login") {
+      const next = pathname && pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : "";
+      router.replace(`/login${next}`);
+    }
+    if (authResolved && authenticated && pathname === "/login") {
+      router.replace("/");
+    }
+  }, [authResolved, authenticated, pathname, router]);
 
-  return <div className={`app-shell${collapsed ? " collapsed" : ""}`}>
-    <Topbar collapsed={collapsed} eventConnected={stream.connected} onToggleCollapse={() => {
-      if (typeof window !== "undefined" && window.matchMedia("(max-width: 900px)").matches) {
-        setMobileOpen(v => !v);
-      } else {
-        setCollapsed(v => !v);
-      }
-    }} />
-    <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} onNavigate={() => setMobileOpen(false)} />
-    <main className="main">{children}</main>
-  </div>;
+  if (!authResolved) return <AuthCheckingScreen />;
+  if (pathname === "/login") {
+    return authenticated ? <AuthCheckingScreen /> : <div className="auth-page">{children}</div>;
+  }
+  if (!authenticated) return <AuthCheckingScreen />;
+
+  // Protected providers are deliberately mounted only after the session has
+  // been restored. This prevents organization, workspace, event-stream and
+  // trading queries from running on public/authentication routes.
+  return (
+    <OrganizationProvider>
+      <WorkspaceProvider>
+        <EventStreamProvider>
+          <PerformanceDisplayProvider>
+            <AuthenticatedWorkspace>{children}</AuthenticatedWorkspace>
+          </PerformanceDisplayProvider>
+        </EventStreamProvider>
+      </WorkspaceProvider>
+    </OrganizationProvider>
+  );
 }
+
 export function AppShell({ children }: { children: React.ReactNode }) {
-  return <ThemeProvider><QueryProvider><OrganizationProvider><WorkspaceProvider><EventStreamProvider><PerformanceDisplayProvider><ShellInner>{children}</ShellInner></PerformanceDisplayProvider></EventStreamProvider></WorkspaceProvider></OrganizationProvider></QueryProvider></ThemeProvider>;
+  return (
+    <ThemeProvider>
+      <QueryProvider>
+        <ShellInner>{children}</ShellInner>
+      </QueryProvider>
+    </ThemeProvider>
+  );
 }
