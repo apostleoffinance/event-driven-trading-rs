@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { journalApi, type JournalAccount, type JournalAnalytics } from "@/lib/api/journal";
+import { journalApi, type JournalAnalytics } from "@/lib/api/journal";
 import { hasSession } from "@/lib/auth/session";
 import { JournalEquityCurve } from "@/components/dashboard/JournalEquityCurve";
 import { EventStreamList } from "@/components/events/EventStreamList";
@@ -130,9 +130,9 @@ export function DashboardWorkspace({
 
   return <div className="dashboard-workspace">
     <header className="dashboard-heading">
-      <div><div className="dashboard-eyebrow">COMMAND CENTER</div><h1>Your trading dashboard</h1><p>Performance, risk and account activity.</p></div>
+      <div><div className="dashboard-eyebrow">COMMAND CENTRE</div><h1>Trading command centre</h1><p>A unified view of performance, exposure and trading activity.</p></div>
       <div className="dashboard-toolbar">
-        <label className="dashboard-filter"><span>Account</span><select value={selectedAccount} onChange={e=>{setSelectedAccount(e.target.value);setSelectedLayout("");}}><option value="all">All accounts</option>{journalAccounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+        <label className="dashboard-filter"><span>Account</span><select value={selectedAccount} onChange={e=>{setSelectedAccount(e.target.value);setSelectedLayout("");}}><option value="all">All Accounts</option>{journalAccounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
         <label className="dashboard-filter"><span>Period</span><select value={period} onChange={e=>{setPeriod(e.target.value as Period);setSelectedLayout("");}}><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option><option value="ytd">Year to date</option><option value="all">All time</option></select></label>
         <button className="btn" type="button" onClick={()=>setCustomizing(v=>!v)} aria-expanded={customizing}>{customizing ? "Done customizing" : "Customize"}</button>
       </div>
