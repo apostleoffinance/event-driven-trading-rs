@@ -211,3 +211,16 @@ Therefore:
 - Encrypted Neon backup execution cannot be migrated merely by scheduling a Worker; preserve the current backup until a capable secure execution path is validated.
 - GitHub Actions workflows remain enabled as a safety fallback, even if current account billing prevents their runners from starting. Do not delete workflows or declare cutover complete.
 - Before disabling any existing workflow, provide an explicit job-by-job status mapping and evidence for a successful replacement on the same commit.
+
+# Free-tier rollout note (2026-12-07)
+
+The account owner confirmed the Cloudflare account is on the Free plan.
+
+This means:
+- Do not deploy the Container runner or Docker-in-Docker/QOS-020 PostgreSQL integration on this plan. Cloudflare Containers require Workers Paid.
+- Use Workers Builds for supported frontend and CLI builds only, keeping within the 20-minute build timeout and managed build image constraints.
+- Browser Run can run a small number of acceptance checks within its Free daily allowance; the six-viewport/drawing suite must be budgeted and measured, not assumed to fit.
+- Do not mark QOS-020 PostgreSQL integration, native Windows/macOS MT5 checks, or encrypted database backup migration as complete on Free without a validated execution target.
+- Keep all existing GitHub Actions files and checks intact until Cloudflare replacements are proven on the same commits. The current GitHub billing/runner-allocation outage does not justify deleting tests or making required checks optional.
+- R2 can store evidence, but it does not itself execute build/test processes.
+
