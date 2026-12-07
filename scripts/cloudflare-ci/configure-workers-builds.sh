@@ -78,7 +78,8 @@ payload="$(jq -n \
 
 existing="$(api GET "/builds/workers/${worker_tag}")"
 if jq -e '.success == true' <<<"$existing" >/dev/null; then
-  response="$(api PATCH "/builds/workers/${worker_tag}" "$payload")"
+  patch_payload="$(jq "del(.script_tag)" <<<"$payload")"
+  response="$(api PATCH "/builds/workers/${worker_tag}" "$patch_payload")"
   action="updated"
 else
   response="$(api POST "/builds/workers" "$payload")"
