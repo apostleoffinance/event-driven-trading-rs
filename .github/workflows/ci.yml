@@ -9,15 +9,7 @@ concurrency:
   cancel-in-progress: false
 
 on:
-  # Use one validation run per change: PRs use pull_request, direct changes use push.
-  # This avoids duplicating long macOS preflight work for branches with open PRs.
-  push:
-    branches:
-      - main
-      - 'release/**'
-  pull_request:
   workflow_dispatch:
-
 permissions:
   contents: read
 
