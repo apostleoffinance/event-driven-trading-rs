@@ -1,16 +1,7 @@
 name: Cloudflare Frontend Build
 
 on:
-  push:
-    branches:
-      - main
-      - feat/cloudflare-workers-frontend
-      - feat/quantos-premium-dark-redesign
-    paths:
-      - "frontend/**"
-      - ".github/workflows/cloudflare-frontend.yml"
   workflow_dispatch:
-
 permissions:
   contents: read
 
