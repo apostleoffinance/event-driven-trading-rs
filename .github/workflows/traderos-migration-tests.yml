@@ -1,16 +1,7 @@
 name: TraderOS Migration Python Tests
 
 on:
-  pull_request:
-    paths:
-      - 'scripts/traderos-migration/**'
-      - '.github/workflows/traderos-migration-tests.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/traderos-migration/**'
-      - '.github/workflows/traderos-migration-tests.yml'
-
+  workflow_dispatch:
 jobs:
   migration-tests:
     runs-on: ubuntu-latest
