@@ -47,7 +47,6 @@ export default function LoginPage() {
       <section className="auth-card" aria-labelledby="auth-title">
         <div className="auth-brand">
           <img className="auth-brand-logo" src={EDGENEST_LOGO_SRC} alt="EdgeNest" />
-          <span className="env-pill">PAPER</span>
         </div>
         <header className="auth-heading">
           <span className="auth-eyebrow">SECURE WORKSPACE ACCESS</span>
