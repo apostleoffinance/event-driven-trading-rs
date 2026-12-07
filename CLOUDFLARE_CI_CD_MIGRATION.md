@@ -224,3 +224,34 @@ This means:
 - Keep all existing GitHub Actions files and checks intact until Cloudflare replacements are proven on the same commits. The current GitHub billing/runner-allocation outage does not justify deleting tests or making required checks optional.
 - R2 can store evidence, but it does not itself execute build/test processes.
 
+
+
+## 11. Implemented Free-tier frontend validation lane (2026-12-07)
+
+The first executable Free-tier replacement is now prepared in the repository:
+
+- `frontend/wrangler.ci.jsonc` defines a dedicated Worker named `edgenest-ci-validation`; it is isolated from `edgenest-frontend`.
+- `frontend/package.json` exposes `cloudflare:ci`, which runs a clean npm install, lint, TypeScript typecheck, OpenNext Cloudflare build, then invokes `scripts/cloudflare-ci/run-free-tier-portable.sh`.
+- `scripts/cloudflare-ci/configure-workers-builds.sh` provisions the Workers Builds Git integration idempotently using the Cloudflare Builds API.
+- `frontend/DEPLOY_CLOUDFLARE.md` documents the one-time Cloudflare authorization and setup steps.
+
+The intended GitHub feedback path is Cloudflare Workers Builds' native GitHub integration. Cloudflare publishes a check run for each Worker build and a PR comment/preview URL where applicable; a custom webhook/status Worker is not needed for this first lane.
+
+### Required one-time account actions
+
+This repository connection cannot be completed from source control alone. The Cloudflare account owner must:
+1. Authorize the Cloudflare Workers & Pages GitHub App for this repository.
+2. Deploy the isolated validation Worker once with Wrangler.
+3. Create a Worker Builds token for that Worker.
+4. Supply a user-owned Cloudflare API token with Workers Builds Configuration:Edit and Workers Scripts:Read, plus the account ID and build-token UUID, to the setup script.
+
+The Builds configuration API explicitly requires a user-owned token; an account-owned token is rejected. Never commit these values.
+
+### Validation boundary
+
+Until the one-time Cloudflare account setup has been run and a build is observed:
+- The lane is implemented in source but is **not yet provisioned or executed**.
+- Do not report a Cloudflare check as passed.
+- The lane covers frontend lint, typecheck, OpenNext build, QOS-020 guard negative tests, MT5 registry/Python adapter contracts, TraderOS migration unit tests, and workspace release preflight.
+- Rust workspace format/check/test/Clippy and QOS-020 isolated PostgreSQL integration, native Windows/macOS MT5, Browser Run acceptance, and backup/restore validation remain outstanding and must not be represented as passed.
+- The validation Worker is not a production or staging application deployment and receives no production secrets.

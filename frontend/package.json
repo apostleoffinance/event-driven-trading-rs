@@ -12,7 +12,8 @@
     "cloudflare:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "cloudflare:deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "cloudflare:upload": "opennextjs-cloudflare build && opennextjs-cloudflare upload",
-    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
+    "cloudflare:ci": "npm ci && npm run lint && npm run typecheck && npm run cloudflare:build && cd .. && bash scripts/cloudflare-ci/run-free-tier-portable.sh"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.102.8",
