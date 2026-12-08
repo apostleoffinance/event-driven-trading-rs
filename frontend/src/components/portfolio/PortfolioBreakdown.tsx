@@ -61,6 +61,19 @@ export function PortfolioBreakdown({
   }), [instrumentRows, currency, mode]);
 
   return (
+      <section className="portfolio-exposure-banner">
+        <div className="portfolio-exposure-intro">
+          <span className="portfolio-exposure-mark"><Layers3 size={30}/></span>
+          <div><span className="portfolio-eyebrow">EXPOSURE</span><h2>Portfolio Exposure</h2><p>Open-position exposure based on broker data.</p></div>
+          <div className="portfolio-exposure-note"><Activity size={18}/><span><b>{exposureAvailable ? "Broker-valued exposure" : "Journal-only view"}</b><small>{exposureAvailable ? "Exposure metrics are sourced from the connected trading portfolio." : "Journal trade records do not provide broker-valued open-position exposure."}</small></span></div>
+        </div>
+        <div className="portfolio-exposure-metrics">
+          <div><span><Layers3 size={19}/> Open positions</span><strong>{exposureAvailable ? "—" : "Not available"}</strong></div>
+          <div><span><BarChart3 size={19}/> Gross exposure</span><strong>{exposureAvailable ? formatPerformanceValue(grossExposure,currency,mode) : "—"}</strong></div>
+          <div><span><Scale size={19}/> Net exposure</span><strong>{exposureAvailable ? formatPerformanceValue(netExposure,currency,mode) : "—"}</strong></div>
+          <small>{exposureAvailable ? `Exposure ratio: ${exposurePct.toFixed(1)}%` : "Broker connection required for live exposure values"}</small>
+        </div>
+      </section>
     <div className="portfolio-insights-grid">
       <section className="portfolio-insight-card portfolio-strategy-card">
         <header className="portfolio-insight-header">
@@ -99,19 +112,7 @@ export function PortfolioBreakdown({
         </> : <p className="metric-sub">No instrument P&L data available.</p>}
       </section>
 
-      <section className="portfolio-exposure-banner">
-        <div className="portfolio-exposure-intro">
-          <span className="portfolio-exposure-mark"><Layers3 size={30}/></span>
-          <div><span className="portfolio-eyebrow">EXPOSURE</span><h2>Portfolio Exposure</h2><p>Open-position exposure based on broker data.</p></div>
-          <div className="portfolio-exposure-note"><Activity size={18}/><span><b>{exposureAvailable ? "Broker-valued exposure" : "Journal-only view"}</b><small>{exposureAvailable ? "Exposure metrics are sourced from the connected trading portfolio." : "Journal trade records do not provide broker-valued open-position exposure."}</small></span></div>
-        </div>
-        <div className="portfolio-exposure-metrics">
-          <div><span><Layers3 size={19}/> Open positions</span><strong>{exposureAvailable ? "—" : "Not available"}</strong></div>
-          <div><span><BarChart3 size={19}/> Gross exposure</span><strong>{exposureAvailable ? formatPerformanceValue(grossExposure,currency,mode) : "—"}</strong></div>
-          <div><span><Scale size={19}/> Net exposure</span><strong>{exposureAvailable ? formatPerformanceValue(netExposure,currency,mode) : "—"}</strong></div>
-          <small>{exposureAvailable ? `Exposure ratio: ${exposurePct.toFixed(1)}%` : "Broker connection required for live exposure values"}</small>
-        </div>
-      </section>
+
     </div>
   );
 }
