@@ -95,6 +95,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     return authenticated ? <AuthCheckingScreen /> : <div className="auth-page">{children}</div>;
   }
   if (!authenticated) return <AuthCheckingScreen />;
+  // Platform administration uses identity APIs only; do not mount tenant/trading providers.
+  if (pathname === "/admin") return <div className="admin-page">{children}</div>;
 
   // Protected providers are deliberately mounted only after the session has
   // been restored. This prevents organization, workspace, event-stream and
