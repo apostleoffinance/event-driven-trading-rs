@@ -54,11 +54,23 @@ export default function PortfolioPage() {
       .catch((error: unknown) => { if (active) setBrokerError(error instanceof Error ? error.message : "Trading portfolio is unavailable."); })
       .finally(() => { if (active) setBrokerLoading(false); });
 
-    Promise.all([journalApi.journalPortfolio(), journalApi.listTrades({ limit: 500, offset: 0 })])
-      .then(([accounts, tradesPage]) => {
+    const loadAllJournalTrades = async () => {
+      const all: JournalTrade[] = [];
+      const pageSize = 500;
+      const maxTrades = 10000;
+      while (all.length < maxTrades) {
+        const page = await journalApi.listTrades({ limit: pageSize, offset: all.length });
+        all.push(...page.data);
+        if (page.data.length < pageSize) break;
+      }
+      return all;
+    };
+
+    Promise.all([journalApi.journalPortfolio(), loadAllJournalTrades()])
+      .then(([accounts, trades]) => {
         if (!active) return;
         setJournalAccounts(accounts);
-        setJournalTrades(tradesPage.data);
+        setJournalTrades(trades);
       })
       .catch((error: unknown) => {
         if (active) setJournalError(error instanceof Error ? error.message : "Unable to load Journal portfolio data.");
