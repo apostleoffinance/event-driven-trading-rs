@@ -10,6 +10,7 @@ use sqlx::PgPool;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 mod admin_analytics;
+mod admin_users;
 mod service;
 mod waitlist;
 
@@ -130,6 +131,8 @@ async fn main() {
         .route("/api/v1/auth/me", get(service::me))
         .route("/api/v1/waitlist", post(waitlist::submit))
         .route("/api/v1/platform-admin/overview", get(admin_analytics::overview))
+        .route("/api/v1/platform-admin/users", get(admin_users::list))
+        .route("/api/v1/platform-admin/users/{user_id}", get(admin_users::detail))
         .route("/api/v1/platform-admin/waitlist", get(waitlist::list))
         .route(
             "/api/v1/platform-admin/waitlist/{id}/decision",
