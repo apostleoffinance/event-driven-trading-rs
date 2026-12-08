@@ -1,18 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/api/client";
 import { useQuery } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
-import { DataTable } from "@/components/data-display/DataTable";
+
 import { GradientAccountCard } from "@/components/data-display/GradientAccountCard";
 import { MetricCard } from "@/components/data-display/MetricCard";
-import {
-  healthTone,
-  riskToneClass,
-  StatusBadge,
-} from "@/components/data-display/StatusBadge";
+import { ChevronDown, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { formatPct } from "@/lib/format";
 import { formatPerformanceValue, usePerformanceDisplay } from "@/features/performance/PerformanceDisplayProvider";
@@ -29,100 +24,14 @@ export default function AccountsPage() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Account | null>(null);
+  const [selectedJournalAccountId, setSelectedJournalAccountId] = useState("");
   const { data: journalAccounts = [], isLoading: journalLoading } = useQuery({ queryKey: ["journal","accounts"], queryFn: journalApi.listAccounts });
   const linkMutation = useMutation({ mutationFn: ({id, linkedId}:{id:string;linkedId:string|null}) => journalApi.linkTradingAccount(id, linkedId), onSuccess: async () => { await queryClient.invalidateQueries({queryKey:["journal","accounts"]}); await queryClient.invalidateQueries({queryKey:["journal","portfolio"]}); } });
+  const archiveMutation = useMutation({ mutationFn: (id:string) => journalApi.archiveAccount(id), onSuccess: async () => { await queryClient.invalidateQueries({queryKey:["journal","accounts"]}); await queryClient.invalidateQueries({queryKey:["journal","portfolio"]}); await queryClient.invalidateQueries({queryKey:["journal","trades"]}); setSelectedJournalAccountId(""); } });
   const { data = [], isLoading, isError, error } = useQuery({
     queryKey: ["accounts"],
     queryFn: () => getRepositories().accounts.listAccounts(),
   });
-
-  const columns = useMemo<ColumnDef<Account>[]>(
-    () => [
-      {
-        accessorKey: "name",
-        header: "Account",
-        cell: ({ row }) => (
-          <span>
-            {row.original.name}
-            
-          </span>
-        ),
-      },
-      { accessorKey: "type", header: "Type" },
-      {
-        accessorKey: "venueName",
-        header: "Venue",
-        cell: ({ row }) => (
-          <span>
-            {row.original.venueName}
-            
-          </span>
-        ),
-      },
-      {
-        accessorKey: "environment",
-        header: "Environment",
-        cell: ({ getValue }) => (
-          <span
-            className={`env-pill${String(getValue()) === "LIVE" ? " live" : ""}`}
-          >
-            {String(getValue())}
-          </span>
-        ),
-      },
-      {
-        accessorKey: "balance",
-        header: "Balance",
-        cell: ({ getValue }) => (
-          <span className="num">{formatPerformanceValue(String(getValue()),"USD",performanceMode)}</span>
-        ),
-      },
-      {
-        accessorKey: "equity",
-        header: "Equity",
-        cell: ({ getValue }) => (
-          <span className="num">{formatPerformanceValue(String(getValue()),"USD",performanceMode)}</span>
-        ),
-      },
-      {
-        accessorKey: "dailyPnl",
-        header: "Daily P&L",
-        cell: ({ row }) => (
-          <span
-            className={`num ${Number(row.original.dailyPnl) >= 0 ? "pos" : "neg"}`}
-          >
-            {formatPerformanceValue(row.original.dailyPnl, "USD", performanceMode)}
-          </span>
-        ),
-      },
-      {
-        accessorKey: "drawdownPct",
-        header: "Drawdown",
-        cell: ({ getValue }) => (
-          <span className="num">{formatPct(Number(getValue()))}</span>
-        ),
-      },
-      {
-        accessorKey: "riskStatus",
-        header: "Risk",
-        cell: ({ row }) => (
-          <StatusBadge tone={riskToneClass(row.original.riskStatus)}>
-            {row.original.riskStatus}
-          </StatusBadge>
-        ),
-      },
-      {
-        accessorKey: "connectionStatus",
-        header: "Connection",
-        cell: ({ row }) => (
-          <StatusBadge tone={healthTone(row.original.connectionStatus)}>
-            {row.original.connectionStatus}
-          </StatusBadge>
-        ),
-      },
-    ],
-    [performanceMode],
-  );
 
   const featuredAccount = selected ?? data[0];
 
@@ -148,48 +57,23 @@ export default function AccountsPage() {
           </div>
         </section>
       ) : null}
-      <div className="panel accounts-table-panel">
-        {isLoading ? <div className="loading">Loading trading accounts…</div> : isError ? (
-          <div className="error" role="alert">{(error as Error).message ?? "Failed to load trading accounts."}</div>
-        ) : (
-          <DataTable
-            data={data}
-            columns={columns}
-            onRowClick={setSelected}
-            emptyMessage={"No execution accounts are available in this workspace yet. You can create a Paper Account, or ask your organization owner to check whether an existing account has been assigned to this workspace."}
-          />
-        )}
-      </div>
-      <div className="panel accounts-journal-panel" style={{ marginTop: 14 }}>
-        <div className="panel-title">JOURNAL ACCOUNTS</div>
-        <p className="metric-sub">Journal accounts appear here independently. Link one to a trading account you already own to associate its Journal ledger; this does not grant trading or broker permissions.</p>
-        {journalLoading ? <div className="loading">Loading Journal accounts…</div> : journalAccounts.length === 0 ? <p className="metric-sub">No Journal accounts found.</p> : (
-          <div style={{ overflowX: "auto" }}>
-            <table className="data-table">
-              <thead><tr><th>Account</th><th>Type</th><th>Broker</th><th>Initial balance</th><th>Trading account link</th></tr></thead>
-              <tbody>{journalAccounts.map((account: JournalAccount) => (
-                <tr key={account.id}>
-                  <td><strong>{account.name}</strong><div className="metric-sub">{account.currency}</div></td>
-                  <td>{account.account_type}</td>
-                  <td>{account.broker || "—"}</td>
-                  <td className="num">{formatPerformanceValue(account.initial_balance,account.currency,performanceMode)}</td>
-                  <td>
-                    <select aria-label={`Trading account for ${account.name}`} className="input" style={{ minWidth: 190, padding: 7, border: "1px solid var(--border)", background: "var(--panel)", borderRadius: 6 }}
-                      value={account.linked_trading_account_id || ""}
-                      disabled={linkMutation.isPending}
-                      onChange={(event) => linkMutation.mutate({id:account.id,linkedId:event.target.value || null})}>
-                      <option value="">Journal only — not linked</option>
-                      {data.map((trading) => <option key={trading.id} value={trading.id}>{trading.name} · {trading.venueName}</option>)}
-                    </select>
-                  </td>
-                </tr>
-              ))}</tbody>
-            </table>
-            {linkMutation.isError ? <p className="error" role="alert">{(linkMutation.error as Error).message}</p> : null}
-            {linkMutation.isSuccess ? <p className="metric-sub" role="status">Account link updated.</p> : null}
-          </div>
-        )}
-      </div>
+      <section className="panel accounts-picker-panel" aria-label="Execution account selector">
+        <div className="accounts-picker-heading"><div><span className="metric-label">EXECUTION ACCOUNTS</span><p className="metric-sub">Choose an account to view its snapshot above.</p></div><label className="accounts-select-wrap"><span className="sr-only">Select execution account</span><select className="input accounts-select" value={featuredAccount?.id ?? ""} disabled={!data.length} onChange={(event)=>setSelected(data.find((account)=>account.id===event.target.value) ?? null)}><option value="" disabled>Select an account</option>{data.map((account)=><option key={account.id} value={account.id}>{account.name} · {account.venueName}</option>)}</select><ChevronDown size={15} aria-hidden="true"/></label></div>
+        {isLoading ? <div className="loading">Loading trading accounts…</div> : isError ? <div className="error" role="alert">{(error as Error).message ?? "Failed to load trading accounts."}</div> : data.length===0 ? <p className="metric-sub">No execution accounts are available in this workspace yet. You can create a Paper Account, or ask your organization owner to check whether an existing account has been assigned to this workspace.</p> : <div className="accounts-picker-meta"><span>{data.length} account{data.length===1?"":"s"} available</span><span>{featuredAccount?.environment ?? "—"} environment</span><span>{featuredAccount?.status ?? "—"}</span></div>}
+      </section>
+      <section className="panel accounts-journal-panel" style={{ marginTop: 14 }}>
+        <div className="accounts-picker-heading"><div><div className="panel-title">JOURNAL ACCOUNTS</div><p className="metric-sub">Select an account to manage its ledger and trading-account link. Archiving preserves its historical records.</p></div>
+          <label className="accounts-select-wrap"><span className="sr-only">Select Journal account</span><select className="input accounts-select" value={selectedJournalAccountId || journalAccounts.find((a)=>!a.archived)?.id || ""} onChange={(event)=>setSelectedJournalAccountId(event.target.value)} disabled={journalLoading || journalAccounts.filter((a)=>!a.archived).length===0}><option value="" disabled>Select a Journal account</option>{journalAccounts.filter((a)=>!a.archived).map((account)=><option key={account.id} value={account.id}>{account.name} · {account.account_type}</option>)}</select><ChevronDown size={15} aria-hidden="true"/></label>
+        </div>
+        {journalLoading ? <div className="loading">Loading Journal accounts…</div> : (() => { const activeJournalAccounts=journalAccounts.filter((a)=>!a.archived); const account=activeJournalAccounts.find((a)=>a.id===selectedJournalAccountId) ?? activeJournalAccounts[0]; return !account ? <p className="metric-sub">No active Journal accounts found.</p> : <div className="journal-account-detail">
+          <div className="journal-account-detail-main"><div><span className="metric-label">SELECTED JOURNAL ACCOUNT</span><h3>{account.name}</h3><p className="metric-sub">{account.account_type} · {account.broker || "No broker specified"} · {account.currency}</p></div><div className="journal-account-balance"><span className="metric-label">INITIAL BALANCE</span><strong>{formatPerformanceValue(account.initial_balance,account.currency,performanceMode)}</strong></div></div>
+          <div className="journal-account-detail-footer"><label className="journal-account-link-field"><span className="metric-label">LINKED TRADING ACCOUNT</span><select aria-label={`Trading account for ${account.name}`} className="input" value={account.linked_trading_account_id || ""} disabled={linkMutation.isPending} onChange={(event)=>linkMutation.mutate({id:account.id,linkedId:event.target.value || null})}><option value="">Journal only — not linked</option>{data.map((trading)=><option key={trading.id} value={trading.id}>{trading.name} · {trading.venueName}</option>)}</select></label><button type="button" className="icon-button danger-icon-button" title={`Archive ${account.name}`} aria-label={`Archive Journal account ${account.name}`} disabled={archiveMutation.isPending} onClick={()=>{if(window.confirm(`Archive “${account.name}”? Its historical trades and records will be preserved, but the account will no longer be active.`))archiveMutation.mutate(account.id);}}><Trash2 size={17}/></button></div>
+        </div>; })()}
+        {linkMutation.isError ? <p className="error" role="alert">{(linkMutation.error as Error).message}</p> : null}
+        {archiveMutation.isError ? <p className="error" role="alert">{(archiveMutation.error as Error).message}</p> : null}
+        {linkMutation.isSuccess ? <p className="metric-sub" role="status">Account link updated.</p> : null}
+        {archiveMutation.isSuccess ? <p className="metric-sub" role="status">Journal account archived. Its historical records remain preserved.</p> : null}
+      </section>
       {createOpen ? (
         <>
           <button type="button" className="drawer-backdrop" aria-label="Close account creation" onClick={() => setCreateOpen(false)} />
