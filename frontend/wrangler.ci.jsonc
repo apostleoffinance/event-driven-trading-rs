@@ -3,10 +3,16 @@
   "name": "edgenest-ci-validation",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-11-06",
-  "compatibility_flags": ["nodejs_compat"],
-  "placement": { "mode": "off" },
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "placement": {
+    "mode": "off"
+  },
   "previews": {
-    "placement": { "mode": "off" }
+    "placement": {
+      "mode": "off"
+    }
   },
   "workers_dev": true,
   "preview_urls": true,
@@ -17,5 +23,11 @@
   },
   "observability": {
     "enabled": true
+  },
+  "vars": {
+    "API_GATEWAY_ORIGIN": "https://edgenest-api-staging.onrender.com",
+    "IDENTITY_API_ORIGIN": "https://edgenest-api-staging.onrender.com",
+    "JOURNAL_API_ORIGIN": "https://edgenest-api-staging.onrender.com",
+    "MARKET_DATA_API_ORIGIN": "https://edgenest-api-staging.onrender.com"
   }
 }
