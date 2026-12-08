@@ -117,6 +117,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           <a href="/admin/users" className={`nav-link${pathname.startsWith("/admin/users") ? " active" : ""}`} aria-current={pathname.startsWith("/admin/users") ? "page" : undefined}>
             <span aria-hidden="true">♙</span><span>User management</span>
           </a>
+          <a href="/admin/analytics" className={`nav-link${pathname.startsWith("/admin/analytics") ? " active" : ""}`} aria-current={pathname.startsWith("/admin/analytics") ? "page" : undefined}>
+            <span aria-hidden="true">▥</span><span>Product analytics</span>
+          </a>
           <a href="/admin/waitlist" className={`nav-link${pathname.startsWith("/admin/waitlist") ? " active" : ""}`} aria-current={pathname.startsWith("/admin/waitlist") ? "page" : undefined}>
             <span aria-hidden="true">◷</span><span>Waitlist & access</span>
           </a>
