@@ -60,3 +60,17 @@ DROP TRIGGER IF EXISTS trg_waitlist_admin_events_no_truncate ON waitlist_admin_e
 CREATE TRIGGER trg_waitlist_admin_events_no_truncate
 BEFORE TRUNCATE ON waitlist_admin_events
 FOR EACH STATEMENT EXECUTE FUNCTION prevent_waitlist_admin_event_mutation();
+
+-- Keep the restricted API runtime principal least-privileged on the new tables.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'edgenest_runtime') THEN
+        EXECUTE 'REVOKE ALL PRIVILEGES ON waitlist_applications, platform_admin_grants, waitlist_admin_events FROM edgenest_runtime';
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE ON waitlist_applications TO edgenest_runtime';
+        EXECUTE 'GRANT SELECT ON platform_admin_grants TO edgenest_runtime';
+        EXECUTE 'GRANT SELECT, INSERT ON waitlist_admin_events TO edgenest_runtime';
+        EXECUTE 'REVOKE ALL PRIVILEGES ON SEQUENCE waitlist_admin_events_id_seq FROM edgenest_runtime';
+        EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE waitlist_admin_events_id_seq TO edgenest_runtime';
+    END IF;
+END;
+$$;
