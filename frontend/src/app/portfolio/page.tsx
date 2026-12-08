@@ -6,6 +6,7 @@ import { Metric } from "@/components/data-display/Metric";
 import { InfoTooltip } from "@/components/data-display/InfoTooltip";
 import { GradientAccountCard } from "@/components/data-display/GradientAccountCard";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { PortfolioBreakdown } from "@/components/portfolio/PortfolioBreakdown";
 
 import { formatPerformanceValue, usePerformanceDisplay } from "@/features/performance/PerformanceDisplayProvider";
 import { getRepositories } from "@/lib/repositories";
@@ -175,23 +176,18 @@ export default function PortfolioPage() {
           </div>
         )}
       </div>
-      <div className="grid grid-dash portfolio-analysis-grid" style={{ marginBottom: 12 }}>
-        <div className="panel">
-          <div className="panel-title">EQUITY CURVE</div>
-          {equitySeries.length > 0 ? <EquityChart series={equitySeries} /> : <p className="metric-sub">No historical equity series is available yet.</p>}
-        </div>
-        <div className="panel">
-          <div className="panel-title">EXPOSURE</div>
-          {useJournalFallback ? <p className="metric-sub">Unavailable — Journal trade records do not provide broker-valued open-position exposure.</p> : <>
-            <div className="metric-sub">Gross {formatPerformanceValue(p.grossExposure,currency ?? "USD",performanceMode,{percentage:p.exposurePct})}</div>
-            <div className="metric-sub">Net {formatPerformanceValue(p.netExposure,currency ?? "USD",performanceMode)}</div>
-            <div className="metric-sub">Exposure {p.exposurePct.toFixed(1)}%</div>
-          </>}
-          <div className="panel-title" style={{ marginTop: 16 }}>P&L BY STRATEGY / SETUP</div>
-          {pnlByStrategy.length ? pnlByStrategy.map((row) => <div key={row.strategyId} className="metric-sub num">{row.strategyId}: {formatPerformanceValue(row.pnl,currency ?? "USD",performanceMode)}</div>) : <p className="metric-sub">No strategy/setup P&L data available.</p>}
-          <div className="panel-title" style={{ marginTop: 16 }}>P&L BY INSTRUMENT</div>
-          {pnlByInstrument.length ? pnlByInstrument.map((row) => <div key={row.instrumentId} className="metric-sub num">{row.instrumentId}: {formatPerformanceValue(row.pnl,currency ?? "USD",performanceMode)}</div>) : <p className="metric-sub">No instrument P&L data available.</p>}
-        </div>
+      <PortfolioBreakdown
+        strategies={pnlByStrategy.map(row => ({ key: row.strategyId, pnl: row.pnl }))}
+        instruments={pnlByInstrument.map(row => ({ key: row.instrumentId, pnl: row.pnl }))}
+        currency={currency ?? "USD"}
+        exposureAvailable={!useJournalFallback && brokerPortfolio !== null}
+        grossExposure={p.grossExposure}
+        netExposure={p.netExposure}
+        exposurePct={p.exposurePct}
+      />
+      <div className="panel portfolio-equity-panel" style={{ marginTop: 12 }}>
+        <div className="panel-title">EQUITY CURVE</div>
+        {equitySeries.length > 0 ? <EquityChart series={equitySeries} /> : <p className="metric-sub">No historical equity series is available yet.</p>}
       </div>
       {journalAccounts.length > 0 && singleCurrency && useJournalFallback ? (
         <p className="metric-sub">Journal portfolio: {formatPerformanceValue(journalInitial.toFixed(2),currency!,performanceMode)} starting balance · {formatPerformanceValue(journalRealized.toFixed(2),currency!,performanceMode,{percentage:journalInitial>0?(journalRealized/journalInitial)*100:null})} realized P&L · {closedTrades.length} closed trades included in the equity curve.</p>
