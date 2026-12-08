@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { ArrowRight, BarChart3, CheckCircle2, ChevronRight, CircleDollarSign, Layers3, ShieldCheck, Sparkles, TrendingUp, X } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { ArrowRight, BarChart3, CheckCircle2, ChevronRight, CircleDollarSign, Layers3, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
 
 type SignupState = "idle" | "submitting" | "success" | "error";
 
