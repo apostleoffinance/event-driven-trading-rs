@@ -3256,3 +3256,85 @@ h1, h2, h3, h4 { font-family: var(--font-sans); font-weight: 500; }
 .waitlist-v2-footer>a img {width:124px}.waitlist-v2-footer>a:last-child {display:flex;align-items:center;gap:5px;color:#C38A43}
 @media(max-width:900px) {.waitlist-v2-nav nav {display:none}.waitlist-v2-hero {grid-template-columns:1fr;max-width:720px;padding-top:70px}.waitlist-v2-preview {max-width:720px;width:100%}.waitlist-v2-signup {grid-template-columns:1fr;gap:30px}}
 @media(max-width:620px) {.waitlist-v2 {padding-inline:18px}.waitlist-v2-nav {height:66px}.waitlist-v2-nav>a img {width:122px}.waitlist-v2-actions {gap:13px}.waitlist-v2-actions>a {font-size:11px}.waitlist-v2-actions .waitlist-v2-nav-cta {padding:8px 10px}.waitlist-v2-hero {padding:54px 0 42px;gap:30px}.waitlist-v2-copy h1 {font-size:clamp(43px,11vw,62px)}.waitlist-v2-preview-content {padding:12px}.waitlist-v2-preview-metrics {gap:5px}.waitlist-v2-preview-metrics>div {padding:8px}.waitlist-v2-preview-metrics b {font-size:9px}.waitlist-v2-capabilities {grid-template-columns:1fr 1fr;gap:16px 8px}.waitlist-v2-capabilities article {padding:5px}.waitlist-v2-signup {padding:48px 0}.waitlist-v2-form {padding:16px 12px}.waitlist-v2-fields {grid-template-columns:1fr}.waitlist-v2-fields .waitlist-v2-wide {grid-column:auto}.waitlist-v2-footer {flex-wrap:wrap;align-items:flex-start}.waitlist-v2-footer>span {order:3;width:100%}}
+
+
+/* Platform administration console — shared EdgeNest shell and design tokens. */
+.admin-app-shell .admin-topbar { grid-column: 1 / -1; }
+.admin-app-shell .brand { align-items: center; }
+.admin-app-shell .brand-logo { display: block; width: 154px; height: auto; max-height: 36px; object-fit: contain; }
+.admin-app-shell .admin-topbar .topbar-right { gap: 16px; }
+.admin-console-label { color: var(--text-dim); font-family: var(--font-mono); font-size: 10px; letter-spacing: .12em; }
+.admin-sidebar { display: flex; flex-direction: column; min-height: calc(100vh - var(--topbar-h)); }
+.admin-sidebar-note { display: flex; align-items: center; gap: 8px; margin: auto 10px 12px; padding-top: 14px; border-top: 1px solid var(--border); color: var(--text-dim); font-size: 11px; }
+.admin-main { padding: 28px clamp(16px, 3vw, 36px) 42px; }
+.platform-admin { width: min(1440px, 100%); margin: 0 auto; }
+.platform-admin-header { align-items: center; margin-bottom: 22px; }
+.platform-admin-header h1 { margin: 0; font-size: clamp(22px, 2vw, 28px); font-weight: 500; letter-spacing: -.035em; }
+.platform-admin-header p { margin-top: 7px; }
+.platform-admin-header-actions { display: flex; align-items: center; gap: 12px; }
+.platform-admin-updated { font-family: var(--font-mono); font-size: 10px; }
+.platform-admin .analytics-eyebrow { color: var(--warning); }
+.platform-admin-kpis { margin-bottom: 18px; }
+.platform-admin-kpis .panel { min-height: 112px; padding: 16px 18px; background: linear-gradient(145deg, var(--bg-1), var(--bg-2)); }
+.platform-admin-kpis .metric-label { display: flex; align-items: center; gap: 7px; }
+.platform-admin-kpis .metric-value { margin-top: 3px; font-size: 25px; }
+.platform-admin-pending { color: var(--warning); }
+.platform-admin-approved { color: var(--positive); }
+.platform-admin-list-panel { padding: 0; overflow: hidden; }
+.platform-admin-list-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 18px 18px 14px; }
+.platform-admin-list-heading h2 { margin: 0; font-size: 15px; font-weight: 500; }
+.platform-admin-list-heading p { margin: 4px 0 0; font-size: 11px; }
+.platform-admin-search { display: flex; align-items: center; gap: 8px; width: min(340px, 100%); padding: 8px 10px; color: var(--text-dim); background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius); }
+.platform-admin-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; }
+.platform-admin-search input::placeholder { color: var(--text-dim); }
+.platform-admin-tabs { margin: 0 18px; padding-bottom: 0; }
+.platform-admin-tabs .tab { display: inline-flex; align-items: center; gap: 8px; }
+.platform-admin-tab-count { min-width: 18px; padding: 1px 5px; border-radius: 2px; background: var(--bg-3); color: var(--text-dim); font-family: var(--font-mono); font-size: 10px; text-align: center; }
+.platform-admin-table { min-width: 800px; }
+.platform-admin-table th { padding-top: 12px; padding-bottom: 12px; }
+.platform-admin-table td { vertical-align: top; padding-top: 13px; padding-bottom: 13px; }
+.platform-admin-applicant { display: grid; gap: 3px; min-width: 190px; }
+.platform-admin-applicant strong { color: var(--text); font-size: 12px; font-weight: 500; }
+.platform-admin-applicant a { color: var(--accent); font-size: 11px; }
+.platform-admin-details { margin-top: 7px; color: var(--text-dim); font-size: 10px; }
+.platform-admin-details summary { cursor: pointer; width: fit-content; }
+.platform-admin-details dl { display: grid; gap: 5px; margin: 8px 0 2px; }
+.platform-admin-details dl div { display: grid; grid-template-columns: 88px minmax(0,1fr); gap: 8px; }
+.platform-admin-details dt { color: var(--text-dim); }
+.platform-admin-details dd { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.platform-admin-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.platform-admin-actions .btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; font-size: 11px; white-space: nowrap; }
+.platform-admin-reject { color: var(--negative); }
+.platform-admin-approve { color: var(--positive); border-color: color-mix(in srgb, var(--positive) 40%, var(--border)); background: var(--positive-soft); }
+.platform-admin-empty { display: grid; justify-items: center; gap: 8px; padding: 42px 18px; border: 0; }
+.platform-admin-empty strong { color: var(--text); font-size: 13px; font-weight: 500; }
+.platform-admin-empty span { font-size: 11px; }
+.platform-admin-alert { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; margin-bottom: 18px; border-color: color-mix(in srgb, var(--negative) 50%, var(--border)); color: var(--negative); }
+.platform-admin-alert strong { font-weight: 600; }
+.platform-admin-notice { margin-bottom: 16px; padding: 11px 14px; border: 1px solid color-mix(in srgb, var(--positive) 35%, var(--border)); border-radius: var(--radius); background: var(--positive-soft); color: var(--positive); font-size: 12px; }
+.platform-admin-footnote { display: flex; align-items: flex-start; gap: 9px; margin-top: 18px; color: var(--text-dim); font-size: 11px; line-height: 1.6; }
+.platform-admin-footnote svg { flex: 0 0 auto; margin-top: 1px; }
+.platform-admin-spin { animation: platform-admin-rotate 1s linear infinite; }
+@keyframes platform-admin-rotate { to { transform: rotate(360deg); } }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+@media (max-width: 900px) {
+  .admin-app-shell, .admin-app-shell.collapsed { grid-template-columns: minmax(0,1fr); }
+  .admin-sidebar { display: none; }
+  .admin-main { grid-column: 1; padding: 20px 14px 34px; }
+}
+@media (max-width: 640px) {
+  .admin-app-shell .admin-topbar { padding-inline: 12px; }
+  .admin-app-shell .brand-logo { width: 126px; }
+  .admin-console-label { display: none; }
+  .admin-topbar .topbar-right .btn { padding: 5px 8px; font-size: 11px; }
+  .platform-admin-header, .platform-admin-list-heading { align-items: stretch; flex-direction: column; }
+  .platform-admin-header-actions { justify-content: space-between; }
+  .platform-admin-search { width: 100%; }
+  .platform-admin-kpis { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .platform-admin-kpis .panel { min-height: 102px; padding: 12px; }
+  .platform-admin-kpis .metric-value { font-size: 21px; }
+  .platform-admin-updated { font-size: 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .platform-admin-spin { animation: none; }
+}
