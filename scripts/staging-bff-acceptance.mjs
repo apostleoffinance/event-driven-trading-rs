@@ -121,15 +121,15 @@ console.log("4/8 session, journal and market-data APIs");
   const journalBody = await json(journal);
   assert.ok(Array.isArray(journalBody?.data), "Journal accounts response must contain data[]");
 
-  for (const route of [
-    "/api/bff/market-data/api/v1/market-data/providers",
-    "/api/bff/market-data/api/v1/market-data/instruments",
-  ]) {
-    const response = await request(route);
-    assert.equal(response.status, 200, `${route} must pass through the BFF`);
-    const body = await json(response);
-    assert.ok(body && typeof body === "object", `${route} must return JSON`);
-  }
+  const providersResponse = await request("/api/bff/market-data/api/v1/market-data/providers");
+  assert.equal(providersResponse.status, 200, "Market-data providers must pass through the BFF");
+  const providers = await json(providersResponse);
+  assert.ok(Array.isArray(providers?.providers) && providers.providers.length > 0, "Provider registry must contain providers");
+
+  const instrumentsResponse = await request("/api/bff/market-data/api/v1/market-data/instruments");
+  assert.equal(instrumentsResponse.status, 200, "Market-data instruments must pass through the BFF");
+  const instruments = await json(instrumentsResponse);
+  assert.ok(Array.isArray(instruments?.instruments) && instruments.instruments.length > 0, "Instrument catalogue must contain instruments");
 }
 console.log("5/8 refresh-token rotation");
 {
@@ -163,6 +163,8 @@ await logout();
 {
   const current = await session();
   assert.equal(current.authenticated, false, "Final logout must clear the session");
+  const protectedJournal = await request("/api/bff/journal/api/v1/journal/accounts");
+  assert.equal(protectedJournal.status, 401, "Protected journal API must reject requests after logout");
 }
 console.log("PASS: staging BFF registration, login, CSRF, HttpOnly cookies, session restore, refresh rotation, journal, market data and logout.");
 console.log(`Staging test identity created: ${email}`);
