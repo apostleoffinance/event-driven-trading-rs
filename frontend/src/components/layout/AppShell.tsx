@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { QueryProvider } from "@/features/query/QueryProvider";
 import { ThemeProvider } from "@/features/theme/ThemeProvider";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Topbar } from "@/components/layout/Topbar";
-import { hasSession, restoreSession } from "@/lib/auth/session";
+import { clearSession, validateSession } from "@/lib/auth/session";
 import { EDGENEST_SYMBOL_SRC } from "@/lib/brand-assets";
 import { PerformanceDisplayProvider } from "@/features/performance/PerformanceDisplayProvider";
 import { OrganizationProvider } from "@/features/organization/OrganizationProvider";
 import { WorkspaceProvider } from "@/features/workspace/WorkspaceProvider";
 import { EventStreamProvider, useSharedEventStream } from "@/features/events/EventStreamProvider";
+
+type AuthStatus = "checking" | "authenticated" | "unauthenticated" | "unavailable";
 
 function AuthCheckingScreen() {
   return (
@@ -22,11 +24,21 @@ function AuthCheckingScreen() {
   );
 }
 
+function AuthUnavailableScreen({ onRetry }: { onRetry: () => void }) {
+  return (
+    <main className="auth-checking" role="alert">
+      <img src={EDGENEST_SYMBOL_SRC} alt="" width={58} height={50} />
+      <h1>Unable to verify your session</h1>
+      <p>EdgeNest cannot confirm your workspace access right now. Your trading workspace remains locked until verification succeeds.</p>
+      <button className="btn primary" type="button" onClick={onRetry}>Try again</button>
+    </main>
+  );
+}
+
 function AuthenticatedWorkspace({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const stream = useSharedEventStream();
-
   return (
     <div className={`app-shell${collapsed ? " collapsed" : ""}`}>
       <Topbar collapsed={collapsed} eventConnected={stream.connected} onToggleCollapse={() => {
@@ -45,51 +57,54 @@ function AuthenticatedWorkspace({ children }: { children: React.ReactNode }) {
 function ShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [authResolved, setAuthResolved] = useState(false);
-  const [authenticated, setAuthenticated] = useState(false);
+  const [authStatus, setAuthStatus] = useState<AuthStatus>("checking");
+  const [verifiedPathname, setVerifiedPathname] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retryVerification = useCallback(() => setAttempt(value => value + 1), []);
 
   useEffect(() => {
     let active = true;
-    setAuthResolved(false);
-    const initialize = async () => {
-      const user = await restoreSession();
+    setAuthStatus("checking");
+    void validateSession().then(result => {
       if (!active) return;
-      setAuthenticated(Boolean(user) && hasSession());
-      setAuthResolved(true);
-    };
-    void initialize();
+      setAuthStatus(result.status);
+      setVerifiedPathname(pathname);
+    });
     return () => { active = false; };
-  }, [pathname]);
+  }, [pathname, attempt]);
 
   useEffect(() => {
     const onSessionExpired = () => {
-      setAuthenticated(false);
-      setAuthResolved(true);
-      router.replace("/login");
+      clearSession();
+      setAuthStatus("unauthenticated");
+      const next = pathname && pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : "";
+      router.replace(`/login${next}`);
     };
     window.addEventListener("edgenest:session-expired", onSessionExpired);
     return () => window.removeEventListener("edgenest:session-expired", onSessionExpired);
-  }, [router]);
+  }, [pathname, router]);
 
   useEffect(() => {
-    if (authResolved && !authenticated && pathname !== "/login") {
+    if (authStatus === "unauthenticated" && pathname !== "/login") {
       const next = pathname && pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : "";
       router.replace(`/login${next}`);
     }
-    if (authResolved && authenticated && pathname === "/login") {
-      router.replace("/");
+    if (authStatus === "authenticated" && pathname === "/login") {
+      const requested = new URLSearchParams(window.location.search).get("next");
+      const destination = requested && requested.startsWith("/") && !requested.startsWith("//") ? requested : "/";
+      router.replace(destination);
     }
-  }, [authResolved, authenticated, pathname, router]);
+  }, [authStatus, pathname, router]);
 
-  if (!authResolved) return <AuthCheckingScreen />;
+  if (verifiedPathname !== pathname || authStatus === "checking") return <AuthCheckingScreen />;
+  if (authStatus === "unavailable") return <AuthUnavailableScreen onRetry={retryVerification} />;
   if (pathname === "/login") {
-    return authenticated ? <AuthCheckingScreen /> : <div className="auth-page">{children}</div>;
+    return authStatus === "authenticated" ? <AuthCheckingScreen /> : <div className="auth-page">{children}</div>;
   }
-  if (!authenticated) return <AuthCheckingScreen />;
+  if (authStatus !== "authenticated") return <AuthCheckingScreen />;
 
-  // Protected providers are deliberately mounted only after the session has
-  // been restored. This prevents organization, workspace, event-stream and
-  // trading queries from running on public/authentication routes.
+  // Protected providers are mounted only after the BFF confirms the HttpOnly
+  // session. A cached sessionStorage user hint never unlocks the workspace.
   return (
     <OrganizationProvider>
       <WorkspaceProvider>
