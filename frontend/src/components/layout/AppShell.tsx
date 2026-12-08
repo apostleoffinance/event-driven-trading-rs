@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import Link from "next/link";
 import { QueryProvider } from "@/features/query/QueryProvider";
 import { ThemeProvider } from "@/features/theme/ThemeProvider";
 import { Sidebar } from "@/components/layout/Sidebar";
@@ -106,20 +107,20 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           </div>
           <div className="topbar-right">
             <span className="admin-console-label">PLATFORM OPERATIONS</span>
-            <a className="btn" href="/workspace">Return to workspace</a>
+            <Link className="btn" href="/workspace">Return to workspace</Link>
           </div>
         </header>
         <aside className="sidebar admin-sidebar" aria-label="Platform administration navigation">
           <div className="nav-section">PLATFORM</div>
-          <a href="/admin" className={`nav-link${pathname === "/admin" ? " active" : ""}`} aria-current={pathname === "/admin" ? "page" : undefined}>
+          <Link href="/admin" className={`nav-link${pathname === "/admin" ? " active" : ""}`} aria-current={pathname === "/admin" ? "page" : undefined}>
             <span aria-hidden="true">▦</span><span>Platform overview</span>
-          </a>
-          <a href="/admin/users" className={`nav-link${pathname.startsWith("/admin/users") ? " active" : ""}`} aria-current={pathname.startsWith("/admin/users") ? "page" : undefined}>
+          </Link>
+          <Link href="/admin/users" className={`nav-link${pathname.startsWith("/admin/users") ? " active" : ""}`} aria-current={pathname.startsWith("/admin/users") ? "page" : undefined}>
             <span aria-hidden="true">♙</span><span>User management</span>
-          </a>
-          <a href="/admin/waitlist" className={`nav-link${pathname.startsWith("/admin/waitlist") ? " active" : ""}`} aria-current={pathname.startsWith("/admin/waitlist") ? "page" : undefined}>
+          </Link>
+          <Link href="/admin/waitlist" className={`nav-link${pathname.startsWith("/admin/waitlist") ? " active" : ""}`} aria-current={pathname.startsWith("/admin/waitlist") ? "page" : undefined}>
             <span aria-hidden="true">◷</span><span>Waitlist & access</span>
-          </a>
+          </Link>
           <div className="admin-sidebar-note">
             <span className="status-dot warn" aria-hidden="true" />
             Internal access only
