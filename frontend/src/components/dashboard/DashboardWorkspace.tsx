@@ -88,6 +88,17 @@ export function DashboardWorkspace({
     enabled: authenticated, staleTime: 20_000, refetchOnWindowFocus: true, retry: 1,
   })) });
   const activeQueryResults = activeAccounts.map(account => analyticsQueries[journalAccounts.findIndex(item => item.id === account.id)]);
+  const recentTradeQueries = useQueries({ queries: activeAccounts.map(account => ({
+    queryKey: ["journal", "trades", "dashboard-recent", account.id],
+    queryFn: () => journalApi.listTrades({ journal_account_id: account.id, limit: 8, offset: 0 }),
+    enabled: authenticated, staleTime: 20_000, refetchOnWindowFocus: true, retry: 1,
+  })) });
+  const recentClosedTrades = useMemo(() => activeAccounts.flatMap((account, index) =>
+    (recentTradeQueries[index]?.data?.data ?? [])
+      .filter(trade => trade.status === "closed" && Boolean(trade.closed_at))
+      .map(trade => ({ ...trade, accountName: account.name, accountCurrency: account.currency }))
+  ).sort((a, b) => (b.closed_at ?? "").localeCompare(a.closed_at ?? "")).slice(0, 6),
+  [activeAccounts, recentTradeQueries.map(query => query.dataUpdatedAt).join(":")]);
   const ready = activeQueryResults.filter(q => q?.data).map(q => q!.data as JournalAnalytics);
   const currencies = [...new Set(activeAccounts.map(a => a.currency))];
   const commonCurrency = currencies.length === 1 ? currencies[0] : null;
@@ -170,14 +181,6 @@ export function DashboardWorkspace({
       </form>
       {workspaceCreateError ? <p className="workspace-onboarding-error" role="alert">{workspaceCreateError}</p> : null}
     </section> : <section className="panel dashboard-alert" role="alert"><strong>Workspace access needs attention</strong><p>{error}</p><button className="btn" type="button" onClick={()=>onRetry ? onRetry() : window.location.reload()}>Refresh workspace access</button></section> : null}
-    <section className="panel dashboard-coming-soon" role="status" aria-label="Execution features coming soon">
-      <div className="dashboard-coming-soon-icon" aria-hidden="true">i</div>
-      <div className="dashboard-coming-soon-copy">
-        <strong>Live execution insights are coming soon</strong>
-        <p>We’re working on bringing live trading activity, execution history and broker-connected performance insights to your dashboard. Your Journal data and performance analytics remain available.</p>
-      </div>
-      <span className="dashboard-coming-soon-label">In development</span>
-    </section>
     {accountsQuery.error ? <section className="panel dashboard-alert" role="alert"><strong>Journal accounts could not be loaded.</strong><button className="btn" onClick={()=>void accountsQuery.refetch()}>Retry</button></section> : null}
 
     <section className="dashboard-kpis" aria-label="Journal performance summary">
@@ -186,6 +189,8 @@ export function DashboardWorkspace({
       <article className="panel dashboard-kpi"><span>WIN RATE</span><strong>{totals.winRate == null ? "—" : totals.winRate.toFixed(1) + "%"}</strong><small>{totals.trades ? "Across selected Journal accounts" : "No closed trades in this period"}</small></article>
       <article className="panel dashboard-kpi"><span>PROFIT FACTOR</span><strong>{totals.profitFactor == null ? "—" : totals.profitFactor.toFixed(2)}</strong><small>{totals.profitFactor == null ? "Insufficient comparable P&amp;L data" : "Gross profit ÷ gross loss"}</small></article>
       <article className="panel dashboard-kpi"><span>MAX DRAWDOWN</span><strong>{totals.maxDrawdown == null ? "—" : showMoney(totals.maxDrawdown, commonCurrency || "USD")}</strong><small>{totals.maxDrawdown == null ? "Unavailable across mixed currencies" : "Largest reported realized drawdown"}</small></article>
+      <article className="panel dashboard-kpi"><span>EXPECTANCY / TRADE</span><strong>{totals.complete && commonCurrency && totals.trades ? showMoney(ready.reduce((sum, item) => sum + finite(item.expectancy) * item.trade_count, 0) / totals.trades, commonCurrency) : "—"}</strong><small>Average realised result per closed trade</small></article>
+      <article className="panel dashboard-kpi"><span>AVERAGE R</span><strong>{selectedAccountData?.average_r == null ? "—" : Number(selectedAccountData.average_r).toFixed(2) + "R"}</strong><small>{selectedAccountData ? "Selected Journal account" : "Select one account for R-multiple statistics"}</small></article>
     </section>
 
     {isVisible("performance") ? <section className={"dashboard-main-grid"+(!isVisible("risk")?" single":"")}>
@@ -221,6 +226,17 @@ export function DashboardWorkspace({
       </div> : <p className="muted">Broker portfolio values are currently unavailable.</p> : <div className="dashboard-empty-inline"><span>No execution account is connected. Your Journal analytics remain available independently.</span><Link href="/accounts" className="btn primary">Connect an account</Link></div>}
     </section> : null}
 
+    <section className="dashboard-bottom-grid dashboard-insights-grid">
+      <article className="panel dashboard-panel dashboard-recent-closed">
+        <div className="dashboard-panel-heading"><div><h2>Recently closed</h2><p>Latest completed Journal trades across selected accounts</p></div><Link href="/journal" className="dashboard-text-link">Open Journal ↗</Link></div>
+        {recentTradeQueries.some(query => query.isLoading) ? <div className="dashboard-chart-empty dashboard-recent-empty">Loading recent trades…</div> :
+          recentClosedTrades.length ? <div className="dashboard-recent-list">{recentClosedTrades.map(trade => <div className="dashboard-recent-row" key={trade.id}>
+            <div className="dashboard-recent-symbol"><strong>{trade.symbol}</strong><small>{trade.direction === "long" ? "Buy / Long" : "Sell / Short"} · {trade.accountName}</small></div>
+            <div className="dashboard-recent-result"><strong className={finite(trade.net_pnl) >= 0 ? "pos" : "neg"}>{showMoney(trade.net_pnl, trade.accountCurrency)}</strong><small>{trade.closed_at ? new Date(trade.closed_at).toLocaleDateString() : "Closed"}</small></div>
+          </div>)}</div> :
+          <div className="dashboard-chart-empty dashboard-recent-empty"><strong>No recently closed trades</strong><span>Closed Journal trades will appear here when they are recorded or imported.</span><Link href="/journal" className="btn">View Journal</Link></div>}
+      </article>
+    </section>
     {isVisible("positions") || isVisible("activity") ? <section className="dashboard-bottom-grid">
       {isVisible("positions") ? <article className="panel dashboard-panel"><div className="dashboard-panel-heading"><div><h2>Open positions</h2><p>Live execution positions</p></div><Link href="/positions" className="dashboard-text-link">View all ↗</Link></div>
         {executionConnected ? <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Instrument</th><th>Side</th><th>Quantity</th><th>Entry</th><th>Mark</th><th>Unrealized P&amp;L</th></tr></thead><tbody>{positions.length?positions.slice(0,8).map(p=><tr key={p.id}><td>{p.instrumentId}</td><td>{p.side}</td><td className="num">{formatQuantity(p.quantity)}</td><td className="num">{formatPrice(p.entryPrice)}</td><td className="num">{formatPrice(p.markPrice)}</td><td className={"num "+(finite(p.unrealizedPnl)>=0?"pos":"neg")}>{showMoney(p.unrealizedPnl)}</td></tr>):<tr><td colSpan={6} className="muted">No open execution positions.</td></tr>}</tbody></table></div> : <p className="muted">Connect an execution account to see live positions. Journal trades are available in your trade history.</p>}
