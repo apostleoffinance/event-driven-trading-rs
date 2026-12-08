@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { EDGENEST_LOGO_SRC } from "@/lib/brand-assets";
-import { ArrowRight, Activity, BarChart3, Calculator, ShieldCheck, BookOpen, Layers3, Network, Workflow, BrainCircuit } from "lucide-react";
+import { ArrowRight, Activity, BarChart3, ShieldCheck, Layers3, Network, Workflow, BrainCircuit } from "lucide-react";
 
 const capabilities = [
   { id: "infrastructure", icon: Network, title: "Trading Infrastructure", detail: "A connected workspace for the systems and workflows around every trade." },
