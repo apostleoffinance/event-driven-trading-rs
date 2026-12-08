@@ -95,15 +95,23 @@ pub async fn overview(
     let trend = sqlx::query_as::<_, TrendPoint>(
         r#"
         SELECT to_char(d.day,'YYYY-MM-DD') AS date,
-          COUNT(t.id)::BIGINT AS trades_created,
-          COUNT(DISTINCT t.owner_id)::BIGINT AS active_traders
+          created.trades_created,
+          active.active_traders
         FROM generate_series(
           date_trunc('day',NOW() - (($1::BIGINT - 1) * INTERVAL '1 day')),
           date_trunc('day',NOW()), INTERVAL '1 day'
         ) AS d(day)
-        LEFT JOIN journal_trades t
-          ON t.created_at >= d.day AND t.created_at < d.day + INTERVAL '1 day'
-        GROUP BY d.day ORDER BY d.day
+        LEFT JOIN LATERAL (
+          SELECT COUNT(*)::BIGINT AS trades_created
+          FROM journal_trades t
+          WHERE t.created_at >= d.day AND t.created_at < d.day + INTERVAL '1 day'
+        ) created ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT COUNT(DISTINCT t.owner_id)::BIGINT AS active_traders
+          FROM journal_trades t
+          WHERE t.opened_at >= d.day AND t.opened_at < d.day + INTERVAL '1 day'
+        ) active ON TRUE
+        ORDER BY d.day
         "#,
     )
     .bind(days)
