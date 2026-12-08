@@ -17,6 +17,8 @@ assert.match(appShell, /if \(!isPublicPage && authResolved && !authenticated && 
 assert.match(appShell, /router\.replace\(["']\/workspace["']\)/);
 
 assert.match(loginPage, /router\.replace\(["']\/workspace["']\)/);
+assert.match(loginPage, /requested !== ["']\/["']/);
+assert.match(loginPage, /requested !== ["']\/waitlist["']/);
 assert.match(loginPage, /: ["']\/workspace["']/);
 assert.match(sidebar, /href: ["']\/workspace["'], label: ["']Dashboard["']/);
 assert.match(sidebar, /pathname === ["']\/workspace["']/);
