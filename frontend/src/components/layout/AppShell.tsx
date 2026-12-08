@@ -72,7 +72,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   useEffect(() => {
-    if (authResolved && !authenticated && pathname !== "/login") {
+    if (pathname !== "/waitlist" && authResolved && !authenticated && pathname !== "/login") {
       const next = pathname && pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : "";
       router.replace(`/login${next}`);
     }
@@ -80,6 +80,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       router.replace("/");
     }
   }, [authResolved, authenticated, pathname, router]);
+
+  // Public launch pages bypass authentication and authenticated workspace providers.
+  if (pathname === "/waitlist") return <div className="public-page">{children}</div>;
 
   if (!authResolved) return <AuthCheckingScreen />;
   if (pathname === "/login") {
