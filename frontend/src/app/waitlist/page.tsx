@@ -50,7 +50,7 @@ export default function WaitlistPage() {
             <span className="waitlist-brand-mark"><Layers3 size={19} strokeWidth={2.5} /></span>
             <span>EdgeNest</span>
             <span className="waitlist-paper">PAPER</span>
-          </a>
+          </Link>
           <a className="waitlist-nav-cta" href="#join-waitlist">Join waitlist <ArrowRight size={14} /></a>
         </header>
 
