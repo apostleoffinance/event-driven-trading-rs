@@ -33,7 +33,7 @@ pub async fn list(State(state): State<AppState>, headers: HeaderMap, Query(query
     ).bind(&status).bind(&needle).bind(limit).bind(offset).fetch_all(&state.pool).await;
     match (total, rows) {
         (Ok(total), Ok(data)) => {
-            let has_more = offset + data.len() as i64 < total;
+            let has_more = offset + (data.len() as i64) < total;
             (StatusCode::OK, Json(serde_json::json!({"data":data,"pagination":{"total":total,"limit":limit,"offset":offset,"has_more":has_more}}))).into_response()
         }
         _ => error(StatusCode::INTERNAL_SERVER_ERROR, "user_directory_unavailable", "Unable to load the platform user directory."),
