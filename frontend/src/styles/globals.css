@@ -2903,3 +2903,16 @@ h1, h2, h3, h4 { font-family: var(--font-sans); font-weight: 500; }
  .dashboard-panel{padding:14px}
 }
 @media(prefers-reduced-motion:reduce){.dashboard-recent-row{transition:none}}
+
+
+/* Keep the seven-card KPI block edge-aligned with the dashboard content. */
+.dashboard-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+.dashboard-kpis>.dashboard-kpi:last-child{grid-column:span 2}
+@media(max-width:1200px){
+ .dashboard-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .dashboard-kpis>.dashboard-kpi:last-child{grid-column:span 3}
+}
+@media(max-width:620px){
+ .dashboard-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .dashboard-kpis>.dashboard-kpi:last-child{grid-column:span 2}
+}
