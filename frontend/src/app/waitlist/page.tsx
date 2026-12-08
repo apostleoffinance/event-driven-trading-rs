@@ -25,7 +25,7 @@ export default function WaitlistPage() {
     setState("submitting");
     setMessage("");
     try {
-      const response = await fetch("/api/bff/gateway/api/v1/waitlist", {
+      const response = await fetch("/api/bff/identity/api/v1/waitlist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
