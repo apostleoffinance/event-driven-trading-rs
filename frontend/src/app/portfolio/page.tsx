@@ -7,6 +7,7 @@ import { InfoTooltip } from "@/components/data-display/InfoTooltip";
 import { GradientAccountCard } from "@/components/data-display/GradientAccountCard";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { PortfolioBreakdown } from "@/components/portfolio/PortfolioBreakdown";
+import { TradingPerformanceReport } from "@/components/portfolio/TradingPerformanceReport";
 
 import { formatPerformanceValue, usePerformanceDisplay } from "@/features/performance/PerformanceDisplayProvider";
 import { getRepositories } from "@/lib/repositories";
@@ -136,6 +137,7 @@ export default function PortfolioPage() {
         title="Portfolio"
         description="Account → Positions → Exposure → P&L. Analytical view only — no rebalancing."
       />
+      <TradingPerformanceReport trades={journalTrades} currency={currency ?? "USD"} initialBalance={journalInitial} />
       {useJournalFallback ? (
         <p className="metric-sub" role="status">Showing Journal-ledger portfolio metrics because broker-reported equity is unavailable. Linked accounts are counted once; Journal and broker figures are never added together.</p>
       ) : null}
