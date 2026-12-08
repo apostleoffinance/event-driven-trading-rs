@@ -9,6 +9,10 @@ description = "EdgeNest-owned identity and JWT issuer"
 name = "identity-api"
 path = "src/main.rs"
 
+[[bin]]
+name = "bootstrap-platform-admin"
+path = "src/bin/bootstrap_platform_admin.rs"
+
 [dependencies]
 argon2 = "0.5"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
