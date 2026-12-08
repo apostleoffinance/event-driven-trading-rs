@@ -91,7 +91,7 @@ export function Sidebar({
             const Icon = item.icon;
             const active =
               item.href === "/workspace"
-                ? pathname === "/"
+                ? pathname === "/workspace"
                 : pathname === item.href ||
                   (item.href !== "/risk" && pathname.startsWith(`${item.href}/`));
             return (
