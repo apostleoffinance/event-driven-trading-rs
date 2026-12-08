@@ -50,6 +50,7 @@ pub struct CreateApplication {
     country: Option<String>,
     primary_market: Option<String>,
     referral_code: Option<String>,
+    consent: bool,
 }
 
 fn clean_optional(value: Option<String>, max: usize) -> Result<Option<String>, ()> {
@@ -64,6 +65,9 @@ fn clean_optional(value: Option<String>, max: usize) -> Result<Option<String>, (
 
 pub async fn submit(State(state): State<AppState>, Json(input): Json<CreateApplication>) -> Response {
     let full_name = input.full_name.trim();
+    if !input.consent {
+        return error(StatusCode::BAD_REQUEST, "consent_required", "Consent is required to join the waitlist.");
+    }
     let email = input.email.trim().to_lowercase();
     if full_name.is_empty() || full_name.chars().count() > 120 || email.len() > 254 ||
         !email.contains('@') || email.starts_with('@') || email.ends_with('@') {
@@ -78,7 +82,7 @@ pub async fn submit(State(state): State<AppState>, Json(input): Json<CreateAppli
         return error(StatusCode::BAD_REQUEST, "invalid_application", "Select a supported primary market.");
     }
     let result = sqlx::query(
-        "INSERT INTO waitlist_applications(id,full_name,email,phone,telegram_id,country,primary_market,referral_code) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT ((lower(email))) DO NOTHING"
+        "INSERT INTO waitlist_applications(id,full_name,email,phone,telegram_id,country,primary_market,referral_code,consented_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,NOW()) ON CONFLICT ((lower(email))) DO NOTHING"
     ).bind(Uuid::new_v4()).bind(full_name).bind(email).bind(phone).bind(telegram_id).bind(country).bind(primary_market).bind(referral_code).execute(&state.pool).await;
     match result {
         Ok(_) => (StatusCode::ACCEPTED, Json(serde_json::json!({"data":{"accepted":true},"message":"Your application has been received."}))).into_response(),
