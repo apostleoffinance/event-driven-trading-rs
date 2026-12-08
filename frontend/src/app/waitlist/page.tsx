@@ -55,7 +55,7 @@ export default function WaitlistPage() {
         <nav aria-label="Platform capabilities">
           <a href="#infrastructure">Trading Infrastructure</a><a href="#risk">Risk</a><a href="#execution">Execution</a><a href="#intelligence">Intelligence</a>
         </nav>
-        <div className="waitlist-v2-actions"><Link href="/login">Sign in</Link><a className="waitlist-v2-nav-cta" href="#join-waitlist">Join waitlist <ArrowRight size={14}/></a></div>
+        <div className="waitlist-v2-actions"><a className="waitlist-v2-nav-cta" href="#join-waitlist">Join Waitlist <ArrowRight size={14}/></a></div>
       </header>
 
       <section className="waitlist-v2-hero">
@@ -63,7 +63,7 @@ export default function WaitlistPage() {
           <span className="waitlist-v2-kicker"><i/> EARLY ACCESS</span>
           <h1>Trade with a clearer<br/><span>point of view.</span></h1>
           <p>One workspace for position sizing, trade journaling, performance analytics and risk oversight.</p>
-          <a className="waitlist-v2-primary" href="#join-waitlist">Get early access <ArrowRight size={16}/></a>
+          <a className="waitlist-v2-primary" href="#join-waitlist">Join Waitlist <ArrowRight size={16}/></a>
           <p className="waitlist-v2-footnote">A focused workspace for deliberate trading.</p>
         </div>
         <div className="waitlist-v2-preview" aria-label="Illustrative EdgeNest trading workspace">
@@ -84,7 +84,7 @@ export default function WaitlistPage() {
       </section>
 
       <section className="waitlist-v2-signup" id="join-waitlist">
-        <div className="waitlist-v2-intro"><span className="waitlist-v2-kicker">BE FIRST IN</span><h2>Get on the<br/><span>EdgeNest waitlist.</span></h2><p>Join the early-access list. Tell us a little about how you trade so we can make your first experience count.</p><div><CheckCircle2 size={16}/> Journal access will be free.</div></div>
+        <div className="waitlist-v2-intro"><span className="waitlist-v2-kicker">BE FIRST IN</span><h2>Get on the<br/><span>EdgeNest waitlist.</span></h2><p>Join the early-access list. Tell us a little about how you trade so we can make your first experience count.</p><div><CheckCircle2 size={16}/> Join Early. Trade Smarter. Enjoy 90 Days of Free Journal Access.</div></div>
         <form className="waitlist-v2-form" onSubmit={submit}>
           <div className="waitlist-v2-form-heading"><div><b>Request early access</b><small>Fields marked * are required.</small></div><span>01 / 01</span></div>
           <div className="waitlist-v2-fields">
@@ -97,7 +97,7 @@ export default function WaitlistPage() {
             <label className="waitlist-v2-wide">Referral code <em>Optional</em><input name="referral_code" placeholder="Have an invite or referral code?" maxLength={64}/></label>
           </div>
           <label className="waitlist-v2-consent"><input type="checkbox" required/><span>I agree to receive EdgeNest early-access updates and understand I can unsubscribe at any time.</span></label>
-          <button type="submit" disabled={state==="submitting"}>{state==="submitting"?"Submitting...":"Join the waitlist"} <ArrowRight size={16}/></button>
+          <button type="submit" disabled={state==="submitting"}>{state==="submitting"?"Submitting...":"Join Waitlist"} <ArrowRight size={16}/></button>
           {message&&<p className={`waitlist-v2-feedback ${state}`} role="status">{message}</p>}
           <p className="waitlist-v2-privacy">Your details are used only for EdgeNest access and product updates. We don&apos;t sell your personal information.</p>
         </form>
