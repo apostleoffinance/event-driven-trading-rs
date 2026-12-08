@@ -61,7 +61,7 @@ export function PortfolioBreakdown({
   }), [instrumentRows, currency, mode]);
 
   return (
-    <div className="portfolio-breakdown-root" style={{ display: "contents" }}>
+    <>
       <section className="portfolio-exposure-banner">
         <div className="portfolio-exposure-intro">
           <span className="portfolio-exposure-mark"><Layers3 size={30}/></span>
@@ -113,6 +113,6 @@ export function PortfolioBreakdown({
         </> : <p className="metric-sub">No instrument P&L data available.</p>}
       </section>
     </div>
-    </div>
+    </>
   );
 }
