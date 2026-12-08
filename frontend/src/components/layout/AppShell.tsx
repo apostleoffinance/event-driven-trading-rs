@@ -96,7 +96,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   }
   if (!authenticated) return <AuthCheckingScreen />;
   // Platform administration uses identity APIs only; do not mount tenant/trading providers.
-  if (pathname === "/admin") {
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
     return (
       <div className="app-shell admin-app-shell">
         <header className="topbar admin-topbar">
@@ -111,8 +111,11 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         </header>
         <aside className="sidebar admin-sidebar" aria-label="Platform administration navigation">
           <div className="nav-section">PLATFORM</div>
-          <a href="/admin" className="nav-link active" aria-current="page">
-            <span aria-hidden="true">▦</span><span>Waitlist & access</span>
+          <a href="/admin" className={`nav-link${pathname === "/admin" ? " active" : ""}`} aria-current={pathname === "/admin" ? "page" : undefined}>
+            <span aria-hidden="true">▦</span><span>Platform overview</span>
+          </a>
+          <a href="/admin/waitlist" className={`nav-link${pathname.startsWith("/admin/waitlist") ? " active" : ""}`} aria-current={pathname.startsWith("/admin/waitlist") ? "page" : undefined}>
+            <span aria-hidden="true">◷</span><span>Waitlist & access</span>
           </a>
           <div className="admin-sidebar-note">
             <span className="status-dot warn" aria-hidden="true" />

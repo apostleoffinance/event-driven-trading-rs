@@ -46,7 +46,7 @@ fn claims(state: &AppState, headers: &HeaderMap) -> Result<AccessClaims, Respons
     })
 }
 
-async fn require_platform_admin(
+pub(crate) async fn require_platform_admin(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<String, Response> {
