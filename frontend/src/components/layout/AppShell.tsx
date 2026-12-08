@@ -72,7 +72,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   useEffect(() => {
-    if (authResolved && !authenticated && pathname !== "/login") {
+    if (pathname !== "/waitlist" && authResolved && !authenticated && pathname !== "/login") {
       const next = pathname && pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : "";
       router.replace(`/login${next}`);
     }
