@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Search, RefreshCw, Check, X, Clock3, Users, ShieldCheck } from "lucide-react";
 import { apiRequest, ApiError } from "@/lib/api/client";
 
 type Application = {
@@ -19,38 +20,70 @@ type Application = {
 };
 
 type ListResponse = { data: Application[]; pagination: { limit: number; offset: number } };
+type StatusFilter = "ALL" | "PENDING" | "APPROVED" | "REJECTED";
 
-const panel: React.CSSProperties = { background: "var(--surface, #111827)", border: "1px solid var(--border, #263244)", borderRadius: 14, padding: 20 };
-const button: React.CSSProperties = { border: "1px solid var(--border, #475569)", borderRadius: 8, padding: "9px 13px", background: "transparent", color: "inherit", cursor: "pointer" };
+const dateTime = (value: string) => new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+}).format(new Date(value));
 
 export default function PlatformAdminPage() {
-  const [status, setStatus] = useState("PENDING");
   const [items, setItems] = useState<Application[]>([]);
+  const [filter, setFilter] = useState<StatusFilter>("PENDING");
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const result = await apiRequest<ListResponse>(`/api/v1/platform-admin/waitlist?status=${status}&limit=100&offset=0`, { service: "identity" });
+      const result = await apiRequest<ListResponse>(
+        "/api/v1/platform-admin/waitlist?status=ALL&limit=100&offset=0",
+        { service: "identity" },
+      );
       setItems(result.data ?? []);
+      setLastUpdated(new Date().toISOString());
     } catch (cause) {
+      setItems([]);
       setError(cause instanceof ApiError && cause.status === 403
-        ? "This account does not have an EdgeNest platform-admin grant."
-        : cause instanceof Error ? cause.message : "Unable to load applications.");
+        ? "Your account is signed in but does not have an EdgeNest platform-administrator grant."
+        : cause instanceof ApiError && cause.status === 404
+          ? "The platform waitlist endpoint is not available through the API gateway yet. Confirm the latest gateway deployment is running."
+          : cause instanceof Error ? cause.message : "Unable to load waitlist applications.");
     } finally {
       setLoading(false);
     }
-  }, [status]);
+  }, []);
 
   useEffect(() => { void load(); }, [load]);
 
+  const counts = useMemo(() => ({
+    ALL: items.length,
+    PENDING: items.filter(item => item.status === "PENDING").length,
+    APPROVED: items.filter(item => item.status === "APPROVED").length,
+    REJECTED: items.filter(item => item.status === "REJECTED").length,
+  }), [items]);
+
+  const visibleItems = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return items.filter(item => {
+      const statusMatch = filter === "ALL" || item.status === filter;
+      const searchMatch = !needle || [
+        item.full_name, item.email, item.country ?? "", item.primary_market ?? "",
+        item.telegram_id ?? "", item.referral_code ?? "",
+      ].some(value => value.toLowerCase().includes(needle));
+      return statusMatch && searchMatch;
+    });
+  }, [filter, items, search]);
+
   async function decide(application: Application, decision: "APPROVED" | "REJECTED") {
-    const confirmed = window.confirm(`${decision === "APPROVED" ? "Approve" : "Reject"} the waitlist application from ${application.full_name}?`);
-    if (!confirmed) return;
+    const action = decision === "APPROVED" ? "Approve" : "Reject";
+    if (!window.confirm(`${action} the early-access application from ${application.full_name}?`)) return;
+    const reason = window.prompt("Optional decision note (up to 500 characters):", "") ?? "";
     setBusyId(application.id);
     setError(null);
     setNotice(null);
@@ -58,9 +91,9 @@ export default function PlatformAdminPage() {
       await apiRequest(`/api/v1/platform-admin/waitlist/${application.id}/decision`, {
         service: "identity",
         method: "POST",
-        body: JSON.stringify({ status: decision, reason: "Reviewed by EdgeNest platform administrator." }),
+        body: JSON.stringify({ status: decision, reason: reason.trim() || undefined }),
       });
-      setNotice(`Application ${decision.toLowerCase()}.`);
+      setNotice(`${application.full_name}'s application was ${decision.toLowerCase()}.`);
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The decision could not be saved.");
@@ -70,62 +103,121 @@ export default function PlatformAdminPage() {
   }
 
   return (
-    <main style={{ maxWidth: 1180, margin: "0 auto", padding: "32px 24px", color: "var(--foreground, #f8fafc)" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexWrap: "wrap", marginBottom: 24 }}>
+    <div className="platform-admin">
+      <header className="page-header platform-admin-header">
         <div>
-          <p style={{ color: "#F58220", fontSize: 12, fontWeight: 700, letterSpacing: "0.14em" }}>EDGENEST / INTERNAL</p>
-          <h1 style={{ fontSize: 30, fontWeight: 750, margin: "6px 0" }}>Platform administration</h1>
-          <p style={{ color: "var(--muted, #94a3b8)", margin: 0 }}>Review early-access applications and record platform decisions.</p>
+          <span className="analytics-eyebrow">PLATFORM / ACCESS MANAGEMENT</span>
+          <h1>Waitlist management</h1>
+          <p>Review early-access applications and manage who can join EdgeNest.</p>
         </div>
-        <button style={button} onClick={() => void load()} disabled={loading}>Refresh</button>
+        <div className="platform-admin-header-actions">
+          {lastUpdated && <span className="muted platform-admin-updated">Updated {dateTime(lastUpdated)}</span>}
+          <button type="button" className="btn" onClick={() => void load()} disabled={loading}>
+            <RefreshCw size={14} className={loading ? "platform-admin-spin" : ""} />
+            Refresh
+          </button>
+        </div>
       </header>
 
-      <section style={{ ...panel, marginBottom: 18, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-        <strong>Waitlist applications</strong>
-        <span style={{ color: "var(--muted, #94a3b8)" }}>{items.length} shown</span>
-        <select aria-label="Filter applications" value={status} onChange={event => setStatus(event.target.value)} style={{ ...button, marginLeft: "auto" }}>
-          <option value="PENDING">Pending</option>
-          <option value="APPROVED">Approved</option>
-          <option value="REJECTED">Rejected</option>
-          <option value="ALL">All applications</option>
-        </select>
+      <section className="grid grid-kpi platform-admin-kpis" aria-label="Waitlist summary">
+        <article className="panel metric">
+          <span className="metric-label"><Users size={13} /> TOTAL APPLICATIONS</span>
+          <strong className="metric-value">{loading ? "—" : counts.ALL}</strong>
+          <span className="metric-sub">Applications received</span>
+        </article>
+        <article className="panel metric">
+          <span className="metric-label"><Clock3 size={13} /> PENDING REVIEW</span>
+          <strong className="metric-value platform-admin-pending">{loading ? "—" : counts.PENDING}</strong>
+          <span className="metric-sub">Awaiting a decision</span>
+        </article>
+        <article className="panel metric">
+          <span className="metric-label"><Check size={13} /> APPROVED</span>
+          <strong className="metric-value platform-admin-approved">{loading ? "—" : counts.APPROVED}</strong>
+          <span className="metric-sub">Approved applications</span>
+        </article>
+        <article className="panel metric">
+          <span className="metric-label"><ShieldCheck size={13} /> REJECTED</span>
+          <strong className="metric-value">{loading ? "—" : counts.REJECTED}</strong>
+          <span className="metric-sub">Declined applications</span>
+        </article>
       </section>
 
-      {error && <p role="alert" style={{ ...panel, borderColor: "#b45309", color: "#fbbf24" }}>{error}</p>}
-      {notice && <p role="status" style={{ ...panel, borderColor: "#15803d", color: "#86efac" }}>{notice}</p>}
-      {loading ? <p>Loading applications…</p> : items.length === 0 ? (
-        <section style={panel}><h2 style={{ marginTop: 0 }}>No applications found</h2><p style={{ color: "var(--muted, #94a3b8)" }}>There are no applications in this view yet.</p></section>
-      ) : (
-        <div style={{ display: "grid", gap: 14 }}>
-          {items.map(item => (
-            <article key={item.id} style={panel}>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                <div>
-                  <h2 style={{ fontSize: 18, margin: "0 0 5px" }}>{item.full_name}</h2>
-                  <a href={`mailto:${item.email}`} style={{ color: "#7dd3fc" }}>{item.email}</a>
-                </div>
-                <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.08em", color: item.status === "APPROVED" ? "#86efac" : item.status === "REJECTED" ? "#fca5a5" : "#fdba74" }}>{item.status}</span>
-              </div>
-              <dl style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: "12px 20px", margin: "18px 0" }}>
-                <div><dt style={{ color: "var(--muted, #94a3b8)", fontSize: 12 }}>Country</dt><dd>{item.country || "—"}</dd></div>
-                <div><dt style={{ color: "var(--muted, #94a3b8)", fontSize: 12 }}>Primary market</dt><dd>{item.primary_market || "—"}</dd></div>
-                <div><dt style={{ color: "var(--muted, #94a3b8)", fontSize: 12 }}>Phone</dt><dd>{item.phone || "—"}</dd></div>
-                <div><dt style={{ color: "var(--muted, #94a3b8)", fontSize: 12 }}>Telegram</dt><dd>{item.telegram_id || "—"}</dd></div>
-                <div><dt style={{ color: "var(--muted, #94a3b8)", fontSize: 12 }}>Referral code</dt><dd>{item.referral_code || "—"}</dd></div>
-                <div><dt style={{ color: "var(--muted, #94a3b8)", fontSize: 12 }}>Submitted</dt><dd>{new Date(item.created_at).toLocaleString()}</dd></div>
-              </dl>
-              {item.decision_reason && <p style={{ color: "var(--muted, #94a3b8)" }}>Decision note: {item.decision_reason}</p>}
-              {item.status === "PENDING" && (
-                <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-                  <button style={button} disabled={busyId === item.id} onClick={() => void decide(item, "REJECTED")}>Reject</button>
-                  <button style={{ ...button, background: "#F58220", borderColor: "#F58220", color: "#111827", fontWeight: 700 }} disabled={busyId === item.id} onClick={() => void decide(item, "APPROVED")}>{busyId === item.id ? "Saving…" : "Approve"}</button>
-                </div>
-              )}
-            </article>
+      {error && <div className="error platform-admin-alert" role="alert"><strong>Unable to load waitlist</strong><span>{error}</span><button className="btn" onClick={() => void load()}>Try again</button></div>}
+      {notice && <div className="platform-admin-notice" role="status">{notice}</div>}
+
+      <section className="panel platform-admin-list-panel">
+        <div className="platform-admin-list-heading">
+          <div>
+            <h2>Applications</h2>
+            <p className="muted">{loading ? "Retrieving applications…" : `${visibleItems.length} of ${items.length} applications`}</p>
+          </div>
+          <label className="platform-admin-search">
+            <Search size={15} aria-hidden="true" />
+            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search name, email, country…" aria-label="Search applications" />
+          </label>
+        </div>
+
+        <div className="tabs platform-admin-tabs" role="tablist" aria-label="Filter applications">
+          {(["PENDING", "APPROVED", "REJECTED", "ALL"] as StatusFilter[]).map(status => (
+            <button key={status} type="button" role="tab" aria-selected={filter === status} className={`tab${filter === status ? " active" : ""}`} onClick={() => setFilter(status)}>
+              {status === "ALL" ? "All" : status.charAt(0) + status.slice(1).toLowerCase()}
+              <span className="platform-admin-tab-count">{loading ? "—" : counts[status]}</span>
+            </button>
           ))}
         </div>
-      )}
-      <p style={{ color: "var(--muted, #94a3b8)", fontSize: 12, marginTop: 24 }}>Platform grants are separate from organisation OWNER and ADMIN roles. Approval decisions are audited. Workspace approval enforcement and invitation activation are a later milestone.</p>
-    </main>
+
+        {loading ? (
+          <div className="loading" role="status">Loading waitlist applications…</div>
+        ) : error ? null : visibleItems.length === 0 ? (
+          <div className="empty platform-admin-empty">
+            <Users size={24} />
+            <strong>{search ? "No matching applications" : filter === "PENDING" ? "You're all caught up" : "No applications in this view"}</strong>
+            <span>{search ? "Try a different search term." : filter === "PENDING" ? "There are no applications awaiting review." : "Applications will appear here when they are submitted."}</span>
+          </div>
+        ) : (
+          <div className="data-table-wrap">
+            <table className="data-table platform-admin-table">
+              <thead><tr><th>APPLICANT</th><th>COUNTRY</th><th>MARKET</th><th>SUBMITTED</th><th>STATUS</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {visibleItems.map(item => (
+                  <tr key={item.id}>
+                    <td>
+                      <div className="platform-admin-applicant"><strong>{item.full_name}</strong><a href={`mailto:${item.email}`}>{item.email}</a></div>
+                      <details className="platform-admin-details">
+                        <summary>Application details</summary>
+                        <dl>
+                          <div><dt>Phone</dt><dd>{item.phone || "—"}</dd></div>
+                          <div><dt>Telegram</dt><dd>{item.telegram_id || "—"}</dd></div>
+                          <div><dt>Referral code</dt><dd>{item.referral_code || "—"}</dd></div>
+                          {item.reviewed_at && <div><dt>Reviewed</dt><dd>{dateTime(item.reviewed_at)}</dd></div>}
+                          {item.decision_reason && <div><dt>Decision note</dt><dd>{item.decision_reason}</dd></div>}
+                        </dl>
+                      </details>
+                    </td>
+                    <td>{item.country || "—"}</td>
+                    <td>{item.primary_market || "—"}</td>
+                    <td>{dateTime(item.created_at)}</td>
+                    <td><span className={`badge ${item.status === "APPROVED" ? "ok" : item.status === "REJECTED" ? "bad" : "warn"}`}>{item.status}</span></td>
+                    <td>
+                      {item.status === "PENDING" ? (
+                        <div className="platform-admin-actions">
+                          <button type="button" className="btn platform-admin-reject" onClick={() => void decide(item, "REJECTED")} disabled={busyId === item.id} aria-label={`Reject ${item.full_name}`}><X size={14} /> Reject</button>
+                          <button type="button" className="btn primary platform-admin-approve" onClick={() => void decide(item, "APPROVED")} disabled={busyId === item.id} aria-label={`Approve ${item.full_name}`}>{busyId === item.id ? "Saving…" : <><Check size={14} /> Approve</>}</button>
+                        </div>
+                      ) : <span className="muted">Reviewed</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <footer className="platform-admin-footnote">
+        <ShieldCheck size={15} />
+        <span>Platform administration is separate from organisation OWNER and ADMIN roles. Decisions are recorded in the platform audit trail. Approval enforcement and invitation activation remain separate release milestones.</span>
+      </footer>
+    </div>
   );
 }
