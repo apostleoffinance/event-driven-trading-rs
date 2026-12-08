@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS waitlist_applications (
     country TEXT CHECK (country IS NULL OR length(country) <= 100),
     primary_market TEXT CHECK (primary_market IS NULL OR primary_market IN ('Forex','Crypto','Commodities','Indices','Multi-market')),
     referral_code TEXT CHECK (referral_code IS NULL OR length(referral_code) <= 64),
+    consented_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','APPROVED','REJECTED')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
