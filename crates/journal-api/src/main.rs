@@ -25,6 +25,7 @@ mod imports;
 mod intelligence;
 mod organizations_api;
 mod psychology;
+mod platform_analytics;
 mod resources;
 mod risk_policy;
 mod saved_views;
@@ -205,6 +206,7 @@ fn build_router(state: AppState, origins: Vec<HeaderValue>) -> Router {
                 .delete(resources::archive_setup),
         )
         .route("/api/v1/journal/analytics/summary", get(analytics::summary))
+        .route("/api/v1/platform-admin/product-analytics", get(platform_analytics::overview))
         .route(
             "/api/v1/journal/analytics/intelligence",
             get(intelligence::summary),
