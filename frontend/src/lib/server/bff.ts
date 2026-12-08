@@ -94,7 +94,7 @@ function isPublicRequest(service: Service, path: string, method: string): boolea
     return PUBLIC_MARKET_DATA_PATHS.includes(path);
   }
   return service === "identity" && method === "POST" &&
-    (path === "/api/v1/auth/login" || path === "/api/v1/auth/register");
+    (path === "/api/v1/auth/login" || path === "/api/v1/auth/register" || path === "/api/v1/waitlist");
 }
 
 function responseWithCookies(response: Response, cookieHeaders: string[]): Response {
