@@ -7,7 +7,7 @@ import { ThemeProvider } from "@/features/theme/ThemeProvider";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Topbar } from "@/components/layout/Topbar";
 import { hasSession, restoreSession } from "@/lib/auth/session";
-import { EDGENEST_SYMBOL_SRC } from "@/lib/brand-assets";
+import { EDGENEST_SYMBOL_SRC, EDGENEST_LOGO_SRC } from "@/lib/brand-assets";
 import { PerformanceDisplayProvider } from "@/features/performance/PerformanceDisplayProvider";
 import { OrganizationProvider } from "@/features/organization/OrganizationProvider";
 import { WorkspaceProvider } from "@/features/workspace/WorkspaceProvider";
@@ -96,7 +96,33 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   }
   if (!authenticated) return <AuthCheckingScreen />;
   // Platform administration uses identity APIs only; do not mount tenant/trading providers.
-  if (pathname === "/admin") return <div className="admin-page">{children}</div>;
+  if (pathname === "/admin") {
+    return (
+      <div className="app-shell admin-app-shell">
+        <header className="topbar admin-topbar">
+          <div className="brand">
+            <img className="brand-logo" src={EDGENEST_LOGO_SRC} alt="EdgeNest" width={210} height={48} />
+            <span className="env-pill shadow">INTERNAL</span>
+          </div>
+          <div className="topbar-right">
+            <span className="admin-console-label">PLATFORM OPERATIONS</span>
+            <a className="btn" href="/workspace">Return to workspace</a>
+          </div>
+        </header>
+        <aside className="sidebar admin-sidebar" aria-label="Platform administration navigation">
+          <div className="nav-section">PLATFORM</div>
+          <a href="/admin" className="nav-link active" aria-current="page">
+            <span aria-hidden="true">▦</span><span>Waitlist & access</span>
+          </a>
+          <div className="admin-sidebar-note">
+            <span className="status-dot warn" aria-hidden="true" />
+            Internal access only
+          </div>
+        </aside>
+        <main className="main admin-main">{children}</main>
+      </div>
+    );
+  }
 
   // Protected providers are deliberately mounted only after the session has
   // been restored. This prevents organization, workspace, event-stream and
