@@ -9,6 +9,7 @@ export function Metric({
   signed,
   pct,
   help,
+  className,
 }: {
   label: string;
   value: string;
@@ -16,6 +17,7 @@ export function Metric({
   signed?: boolean;
   pct?: number;
   help?: string;
+  className?: string;
 }) {
   const { mode } = usePerformanceDisplay();
   const display = Number.isFinite(Number(value)) ? formatPerformanceValue(value,"USD",mode) : value;
@@ -27,7 +29,7 @@ export function Metric({
       : undefined;
 
   return (
-    <div className="metric panel">
+    <div className={["metric panel", className].filter(Boolean).join(" ")}>
       <div className="metric-label">
         {label}
         {help ? <InfoTooltip label={label} content={help} /> : null}

@@ -147,9 +147,9 @@ export default function PortfolioPage() {
           <div className="portfolio-equity-value">{formatPerformanceValue(totalEquity,currency ?? "USD",performanceMode,{percentage:cumulativeReturn})}</div>
           <div className="portfolio-equity-caption">{useJournalFallback ? "Journal-ledger equity · broker equity unavailable" : "Broker-reported portfolio equity"}</div>
         </GradientAccountCard>
-        <Metric label="REALIZED P&L" value={realizedPnl === null ? "Unknown" : formatPerformanceValue(realizedPnl,currency ?? "USD",performanceMode,{percentage:journalInitial>0?(journalRealized/journalInitial)*100:null})} signed help="The profit or loss from trades that have been closed. It does not include the changing result of open trades." />
-        <Metric label="UNREALIZED P&L" value={useJournalFallback ? "Unavailable" : formatPerformanceValue(p.unrealizedPnl,currency ?? "USD",performanceMode)} signed help="The current profit or loss on trades that are still open. This amount can change as market prices move." />
-        <div className="metric panel">
+        <Metric label="REALIZED P&L" value={realizedPnl === null ? "Unknown" : formatPerformanceValue(realizedPnl,currency ?? "USD",performanceMode,{percentage:journalInitial>0?(journalRealized/journalInitial)*100:null})} signed className="portfolio-brand-card portfolio-brand-card--realized" help="The profit or loss from trades that have been closed. It does not include the changing result of open trades." />
+        <Metric label="UNREALIZED P&L" value={formatPerformanceValue(useJournalFallback ? "0" : p.unrealizedPnl,currency ?? "USD",performanceMode)} signed className="portfolio-brand-card portfolio-brand-card--unrealized" help={useJournalFallback ? "Displayed as $0.00 because broker-valued open-position P&L is not available in Journal-ledger mode; this is a placeholder, not a verified zero P&L." : "The current profit or loss on trades that are still open. This amount can change as market prices move."} />
+        <div className="metric panel portfolio-brand-card portfolio-brand-card--return">
           <div className="metric-label">CUMULATIVE RETURN <InfoTooltip label="Cumulative return" content="The percentage gain or loss compared with the starting balance over the selected period." /></div>
           <div className={`metric-value ${cumulativeReturn >= 0 ? "pos" : "neg"}`}>{cumulativeReturn.toFixed(2)}%</div>
           <div className="metric-sub">{drawdown.toFixed(2)}% max drawdown</div>
