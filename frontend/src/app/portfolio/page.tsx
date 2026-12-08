@@ -7,6 +7,7 @@ import { InfoTooltip } from "@/components/data-display/InfoTooltip";
 import { GradientAccountCard } from "@/components/data-display/GradientAccountCard";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { PortfolioBreakdown } from "@/components/portfolio/PortfolioBreakdown";
+import { TradingPerformanceReport } from "@/components/portfolio/TradingPerformanceReport";
 
 import { formatPerformanceValue, usePerformanceDisplay } from "@/features/performance/PerformanceDisplayProvider";
 import { getRepositories } from "@/lib/repositories";
@@ -53,11 +54,23 @@ export default function PortfolioPage() {
       .catch((error: unknown) => { if (active) setBrokerError(error instanceof Error ? error.message : "Trading portfolio is unavailable."); })
       .finally(() => { if (active) setBrokerLoading(false); });
 
-    Promise.all([journalApi.journalPortfolio(), journalApi.listTrades({ limit: 500, offset: 0 })])
-      .then(([accounts, tradesPage]) => {
+    const loadAllJournalTrades = async () => {
+      const all: JournalTrade[] = [];
+      const pageSize = 500;
+      const maxTrades = 10000;
+      while (all.length < maxTrades) {
+        const page = await journalApi.listTrades({ limit: pageSize, offset: all.length });
+        all.push(...page.data);
+        if (page.data.length < pageSize) break;
+      }
+      return all;
+    };
+
+    Promise.all([journalApi.journalPortfolio(), loadAllJournalTrades()])
+      .then(([accounts, trades]) => {
         if (!active) return;
         setJournalAccounts(accounts);
-        setJournalTrades(tradesPage.data);
+        setJournalTrades(trades);
       })
       .catch((error: unknown) => {
         if (active) setJournalError(error instanceof Error ? error.message : "Unable to load Journal portfolio data.");
@@ -136,6 +149,7 @@ export default function PortfolioPage() {
         title="Portfolio"
         description="Account → Positions → Exposure → P&L. Analytical view only — no rebalancing."
       />
+      <TradingPerformanceReport trades={journalTrades} currency={currency ?? "USD"} initialBalance={journalAccounts.filter(account => account.currency.toUpperCase() === (currency ?? "USD").toUpperCase()).reduce((sum, account) => sum + amount(account.initial_balance), 0)} />
       {useJournalFallback ? (
         <p className="metric-sub" role="status">Showing Journal-ledger portfolio metrics because broker-reported equity is unavailable. Linked accounts are counted once; Journal and broker figures are never added together.</p>
       ) : null}
