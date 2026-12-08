@@ -58,6 +58,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [authStatus, setAuthStatus] = useState<AuthStatus>("checking");
+  const [verifiedPathname, setVerifiedPathname] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const retryVerification = useCallback(() => setAttempt(value => value + 1), []);
 
@@ -65,7 +66,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     let active = true;
     setAuthStatus("checking");
     void validateSession().then(result => {
-      if (active) setAuthStatus(result.status);
+      if (!active) return;
+      setAuthStatus(result.status);
+      setVerifiedPathname(pathname);
     });
     return () => { active = false; };
   }, [pathname, attempt]);
@@ -93,7 +96,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     }
   }, [authStatus, pathname, router]);
 
-  if (authStatus === "checking") return <AuthCheckingScreen />;
+  if (verifiedPathname !== pathname || authStatus === "checking") return <AuthCheckingScreen />;
   if (authStatus === "unavailable") return <AuthUnavailableScreen onRetry={retryVerification} />;
   if (pathname === "/login") {
     return authStatus === "authenticated" ? <AuthCheckingScreen /> : <div className="auth-page">{children}</div>;
