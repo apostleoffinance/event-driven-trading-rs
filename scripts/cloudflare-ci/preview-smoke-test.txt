@@ -1,0 +1,2 @@
+EdgeNest Cloudflare Workers Builds preview smoke test.
+No application code changes.
