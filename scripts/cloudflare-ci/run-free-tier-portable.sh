@@ -4,6 +4,9 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
+echo "== Public landing and workspace routing contracts =="
+node scripts/cloudflare-ci/test-public-routing.mjs
+
 echo "== QOS-020 guard negative tests (no database provisioned) =="
 python scripts/qos020/test_guard.py
 

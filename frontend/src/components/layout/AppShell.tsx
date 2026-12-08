@@ -45,11 +45,17 @@ function AuthenticatedWorkspace({ children }: { children: React.ReactNode }) {
 function ShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const isPublicPage = pathname === "/" || pathname === "/waitlist";
   const [authResolved, setAuthResolved] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
 
   useEffect(() => {
     let active = true;
+    if (isPublicPage) {
+      setAuthenticated(false);
+      setAuthResolved(true);
+      return () => { active = false; };
+    }
     setAuthResolved(false);
     const initialize = async () => {
       const user = await restoreSession();
@@ -59,7 +65,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     };
     void initialize();
     return () => { active = false; };
-  }, [pathname]);
+  }, [isPublicPage, pathname]);
 
   useEffect(() => {
     const onSessionExpired = () => {
@@ -72,17 +78,17 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   useEffect(() => {
-    if (pathname !== "/waitlist" && authResolved && !authenticated && pathname !== "/login") {
-      const next = pathname && pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : "";
+    if (!isPublicPage && authResolved && !authenticated && pathname !== "/login") {
+      const next = pathname ? `?next=${encodeURIComponent(pathname)}` : "";
       router.replace(`/login${next}`);
     }
     if (authResolved && authenticated && pathname === "/login") {
-      router.replace("/");
+      router.replace("/workspace");
     }
-  }, [authResolved, authenticated, pathname, router]);
+  }, [authResolved, authenticated, isPublicPage, pathname, router]);
 
   // Public launch pages bypass authentication and authenticated workspace providers.
-  if (pathname === "/waitlist") return <div className="public-page">{children}</div>;
+  if (isPublicPage) return <div className="public-page">{children}</div>;
 
   if (!authResolved) return <AuthCheckingScreen />;
   if (pathname === "/login") {

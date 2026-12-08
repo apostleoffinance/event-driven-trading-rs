@@ -24,7 +24,7 @@ import {
 const sections = [
   {
     title: "OVERVIEW",
-    items: [{ href: "/", label: "Dashboard", icon: LayoutDashboard }],
+    items: [{ href: "/workspace", label: "Dashboard", icon: LayoutDashboard }],
   },
   {
     title: "TRADING",
@@ -90,8 +90,8 @@ export function Sidebar({
           {section.items.map((item) => {
             const Icon = item.icon;
             const active =
-              item.href === "/"
-                ? pathname === "/"
+              item.href === "/workspace"
+                ? pathname === "/workspace"
                 : pathname === item.href ||
                   (item.href !== "/risk" && pathname.startsWith(`${item.href}/`));
             return (
