@@ -9,7 +9,7 @@ if [[ -z "${STAGING_FRONTEND_URL:-}" ]]; then
 fi
 
 case "$STAGING_FRONTEND_URL" in
-  https://edgenest-ci-validation.edgenest.workers.dev|https://*.edgenest.workers.dev) ;;
+  https://edgenest-ci-validation.edgenest.workers.dev|https://*edgenest-ci-validation.edgenest.workers.dev) ;;
   *)
     echo "ERROR: Refusing an unrecognized frontend host: $STAGING_FRONTEND_URL" >&2
     echo "Expected the isolated edgenest-ci-validation Worker or one of its Workers preview URLs." >&2
