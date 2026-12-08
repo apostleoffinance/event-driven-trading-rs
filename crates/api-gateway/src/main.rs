@@ -172,7 +172,10 @@ async fn cors_headers(request: Request<Body>, next: Next) -> Response<Body> {
 /// Resolve the owning service for each public API route. Organization
 /// resources live in Journal API alongside tenant membership and entitlements.
 fn upstream_for_path(path: &str) -> Option<&'static str> {
-    if path.starts_with("/api/v1/auth/") {
+    if path.starts_with("/api/v1/auth/")
+        || path == "/api/v1/waitlist"
+        || path.starts_with("/api/v1/platform-admin/")
+    {
         Some("http://127.0.0.1:8081")
     } else if path == "/api/v1/organizations"
         || path.starts_with("/api/v1/organizations/")
@@ -369,6 +372,22 @@ mod tests {
         assert_eq!(
             upstream_for_path("/api/v1/organizations/org-123/account-entitlements"),
             Some("http://127.0.0.1:8080")
+        );
+    }
+
+    #[test]
+    fn waitlist_submission_and_platform_admin_routes_are_forwarded_to_identity() {
+        assert_eq!(
+            upstream_for_path("/api/v1/waitlist"),
+            Some("http://127.0.0.1:8081")
+        );
+        assert_eq!(
+            upstream_for_path("/api/v1/platform-admin/waitlist"),
+            Some("http://127.0.0.1:8081")
+        );
+        assert_eq!(
+            upstream_for_path("/api/v1/platform-admin/waitlist/123/decision"),
+            Some("http://127.0.0.1:8081")
         );
     }
 
