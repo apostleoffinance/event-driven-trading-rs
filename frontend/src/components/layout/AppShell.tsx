@@ -48,9 +48,6 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const [authResolved, setAuthResolved] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
 
-  // Public launch pages must render without mounting authenticated workspace providers.
-  if (pathname === "/waitlist") return <div className="public-page">{children}</div>;
-
   useEffect(() => {
     let active = true;
     setAuthResolved(false);
@@ -83,6 +80,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       router.replace("/");
     }
   }, [authResolved, authenticated, pathname, router]);
+
+  // Public launch pages bypass authentication and authenticated workspace providers.
+  if (pathname === "/waitlist") return <div className="public-page">{children}</div>;
 
   if (!authResolved) return <AuthCheckingScreen />;
   if (pathname === "/login") {
