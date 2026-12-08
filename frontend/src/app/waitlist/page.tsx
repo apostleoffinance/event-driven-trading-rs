@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { EDGENEST_LOGO_SRC } from "@/lib/brand-assets";
+import { apiRequest } from "@/lib/api/client";
 import { ArrowRight, Activity, BarChart3, BrainCircuit, CheckCircle2, Network, ShieldCheck, Workflow } from "lucide-react";
 
 type SignupState = "idle" | "submitting" | "success" | "error";
@@ -25,9 +26,10 @@ export default function WaitlistPage() {
     setState("submitting");
     setMessage("");
     try {
-      const response = await fetch("/api/bff/gateway/api/v1/waitlist", {
+      await apiRequest("/api/v1/waitlist", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        auth: false,
+        service: "identity",
         body: JSON.stringify({
           full_name: data.get("full_name"),
           email: data.get("email"),
@@ -36,9 +38,9 @@ export default function WaitlistPage() {
           country: data.get("country") || null,
           primary_market: data.get("primary_market") || null,
           referral_code: data.get("referral_code") || null,
+          consent: data.get("consent") === "true",
         }),
       });
-      if (!response.ok) throw new Error(response.status === 404 ? "Waitlist registration is not connected yet. Please try again shortly." : "We couldn't submit your request. Please try again.");
       setState("success");
       setMessage("You're on the list. We'll be in touch when early access opens.");
       form.reset();
@@ -96,7 +98,7 @@ export default function WaitlistPage() {
             <label>Primary market<select name="primary_market" defaultValue=""><option value="">Select your market</option><option>Forex</option><option>Crypto</option><option>Commodities</option><option>Indices</option><option>Multi-market</option></select></label>
             <label className="waitlist-v2-wide">Referral code <em>Optional</em><input name="referral_code" placeholder="Have an invite or referral code?" maxLength={64}/></label>
           </div>
-          <label className="waitlist-v2-consent"><input type="checkbox" required/><span>I agree to receive EdgeNest early-access updates and understand I can unsubscribe at any time.</span></label>
+          <label className="waitlist-v2-consent"><input type="checkbox" name="consent" value="true" required/><span>I agree to receive EdgeNest early-access updates and understand I can unsubscribe at any time.</span></label>
           <button type="submit" disabled={state==="submitting"}>{state==="submitting"?"Submitting...":"Join Waitlist"} <ArrowRight size={16}/></button>
           {message&&<p className={`waitlist-v2-feedback ${state}`} role="status">{message}</p>}
           <p className="waitlist-v2-privacy">Your details are used only for EdgeNest access and product updates. We don&apos;t sell your personal information.</p>
