@@ -3057,3 +3057,132 @@ h1, h2, h3, h4 { font-family: var(--font-sans); font-weight: 500; }
   .waitlist-footer { align-items:flex-start; flex-wrap:wrap; }
   .waitlist-footer>span { order:3; width:100%; }
 }
+
+
+/* EdgeNest official brand refinement — public homepage */
+.public-landing {
+  --edge-deep-navy: #06111C;
+  --edge-midnight: #081F32;
+  --edge-ocean: #084360;
+  --edge-steel: #315570;
+  --edge-amber: #98590C;
+  --landing-text: #F2F5F8;
+  --landing-muted: #AAB8C5;
+  min-height: 100vh;
+  padding-inline: clamp(22px, 7vw, 112px);
+  background:
+    radial-gradient(ellipse at 50% 24%, rgba(8,67,96,.16), transparent 43%),
+    linear-gradient(180deg, #06111C 0%, #071521 54%, #06111C 100%);
+}
+.public-landing:before {
+  opacity: .07;
+  background-image: linear-gradient(rgba(49,85,112,.16) 1px, transparent 1px), linear-gradient(90deg, rgba(49,85,112,.16) 1px, transparent 1px);
+}
+.landing-orb { display: none; }
+.landing-nav { height: 72px; border-bottom-color: rgba(125,158,181,.17); }
+.landing-brand { letter-spacing: 0; }
+.landing-brand-logo { display: block; width: 142px; height: auto; object-fit: contain; }
+.landing-nav nav { gap: clamp(14px, 2.2vw, 30px); color: #AAB8C5; }
+.landing-nav nav a { white-space: nowrap; transition: color .18s ease; }
+.landing-nav nav a:hover { color: #F2F5F8; }
+.landing-nav-cta, .landing-primary {
+  color: #F7F8FA !important;
+  background: linear-gradient(110deg, #315570 0%, #084360 100%);
+  border: 1px solid rgba(92,151,184,.48);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(8,67,96,.13);
+}
+.landing-nav-cta { padding: 9px 13px; }
+.landing-primary { padding: 13px 19px; font-size: 13px; font-weight: 600; }
+.landing-nav-cta:hover, .landing-primary:hover { border-color: #98590C; box-shadow: 0 8px 24px rgba(152,89,12,.16); }
+.landing-hero { max-width: 1040px; padding: clamp(76px, 8vw, 112px) 0 54px; }
+.landing-kicker { color: #91AFC4; }
+.landing-kicker span { background: #6F9BB8; box-shadow: 0 0 10px rgba(111,155,184,.42); }
+.landing-hero h1 { font-weight: 400; letter-spacing: -.055em; }
+.landing-hero h1 span {
+  color: #A9C0D2;
+  background: linear-gradient(100deg, #B8C9D8 0%, #7F9DB3 58%, #4C7D99 100%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.landing-lede { color: #AAB8C5; }
+.landing-secondary { color: #C1CCD5; }
+.landing-secondary span { color: #7F9DB3; }
+.landing-visual {
+  max-width: 900px;
+  margin-top: 62px;
+  border-color: rgba(76,125,153,.4);
+  background: linear-gradient(135deg, rgba(49,85,112,.28), rgba(8,31,50,.72) 48%, rgba(8,67,96,.2));
+  box-shadow: 0 24px 72px rgba(0,0,0,.28), 0 0 42px rgba(8,67,96,.07);
+}
+.landing-visual-top { background: #0B1925; color: #8096A8; }
+.landing-paper { border-color: rgba(152,89,12,.6); color: #C38A43; }
+.landing-visual-body { border-top-color: rgba(76,125,153,.2); background: #081722; }
+.landing-visual-side { border-right-color: rgba(76,125,153,.2); color: #718A9D; }
+.landing-visual-side .active { color: #B7CCDA; background: rgba(49,85,112,.32); }
+.landing-visual-heading small, .landing-visual-metrics small { color: #8096A8; }
+.landing-visual-heading>span { color: #7B9B8E; }
+.landing-visual-metrics>div { border-color: rgba(76,125,153,.22); background: linear-gradient(145deg, #102333, #0B1A26); }
+.landing-visual-metrics i { background: #6F9BB8; box-shadow: 0 0 8px rgba(111,155,184,.45); }
+.landing-chart { border-color: rgba(76,125,153,.22); background: #0A1A26; }
+.landing-chart-label { color: #AAB8C5; }
+.landing-chart-label span:last-child { color: #718A9D; }
+.landing-footnote {
+  margin-top: 20px;
+  color: #C4D1DB;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: .015em;
+}
+.landing-platform { border-top-color: rgba(125,158,181,.17); }
+.landing-section-heading>div>span { color: #8EABC0; }
+.landing-section-heading p { color: #AAB8C5; }
+.landing-capability {
+  border-color: rgba(76,125,153,.24);
+  background: linear-gradient(150deg, rgba(16,35,51,.8), rgba(8,23,34,.82));
+}
+.landing-capability:hover { border-color: rgba(111,155,184,.55); }
+.landing-capability-top { color: #8EABC0; }
+.landing-capability h3 { color: #EAF0F4; }
+.landing-capability p { color: #9AABB8; }
+.landing-footer { border-top-color: rgba(125,158,181,.17); color: #879BAA; }
+.landing-footer>a:last-child { color: #C38A43; }
+@media (max-width: 1050px) {
+  .landing-nav nav { gap: 14px; }
+  .landing-nav nav a { font-size: 11px; }
+}
+@media (max-width: 760px) {
+  .landing-nav { height: auto; min-height: 70px; flex-wrap: wrap; gap: 12px; padding: 14px 0; }
+  .landing-nav nav { width: 100%; justify-content: space-between; flex-wrap: wrap; gap: 10px 14px; }
+  .landing-nav nav a { font-size: 11px; }
+  .landing-nav nav a:nth-child(1) { order: 1; }
+  .landing-nav nav a:nth-child(2) { order: 2; }
+  .landing-nav nav a:nth-child(3) { order: 3; }
+  .landing-nav nav a:nth-child(4) { order: 4; }
+  .landing-nav nav a:nth-child(5) { order: 5; }
+  .landing-nav nav a:nth-child(6) { order: 6; }
+  .landing-hero { padding-top: 70px; }
+  .landing-visual { margin-top: 46px; }
+  .landing-platform { padding-top: 54px; }
+}
+@media (max-width: 560px) {
+  .public-landing { padding-inline: 18px; }
+  .landing-brand-logo { width: 128px; }
+  .landing-nav nav { justify-content: flex-start; }
+  .landing-nav nav a:first-child { width: 100%; }
+  .landing-hero h1 { font-size: clamp(40px, 10vw, 56px); }
+  .landing-visual-body { grid-template-columns: 38px minmax(0,1fr); }
+  .landing-visual-content { padding: 15px 10px; }
+  .landing-visual-metrics { gap: 6px; }
+  .landing-visual-metrics>div { padding: 9px 7px; }
+  .landing-visual-metrics strong { font-size: 11px; }
+  .landing-chart svg { height: 94px; }
+  .landing-footnote { font-size: 12px; }
+  .landing-section-heading { align-items: flex-start; flex-direction: column; }
+  .landing-capabilities { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .landing-capability { min-height: 150px; padding: 13px; }
+  .landing-footer { align-items: flex-start; flex-wrap: wrap; }
+  .landing-footer>span { order: 3; width: 100%; }
+}
