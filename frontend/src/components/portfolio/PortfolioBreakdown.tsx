@@ -2,10 +2,11 @@
 
 import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
-import { Activity, BarChart3, Layers3, Scale, Target, TrendingUp } from "lucide-react";
+import { Activity, BarChart3, Layers3, Scale, Target } from "lucide-react";
 import { formatPerformanceValue, usePerformanceDisplay } from "@/features/performance/PerformanceDisplayProvider";
 
 const ReactECharts = dynamic(() => import("echarts-for-react"), { ssr: false });
+const instrumentColors = ["#08a8e8", "#ff9600", "#8b5cf6", "#11c5b4", "#5b8def", "#e879a8", "#9ca3af"];
 type BreakdownRow = { key: string; pnl: string };
 
 function shortLabel(value: string) {
@@ -40,7 +41,6 @@ export function PortfolioBreakdown({
   const strategyLosses = strategyRows.filter(row => amount(row.pnl) < 0).length;
   const strategyMax = Math.max(1, ...strategyRows.map(row => Math.abs(amount(row.pnl))));
   const instrumentTotal = instrumentRows.reduce((sum, row) => sum + amount(row.pnl), 0);
-  const instrumentColors = ["#08a8e8", "#ff9600", "#8b5cf6", "#11c5b4", "#5b8def", "#e879a8", "#9ca3af"];
   const donutOption = useMemo(() => ({
     backgroundColor: "transparent",
     tooltip: { trigger: "item", formatter: (item: {name:string;value:number;percent:number}) => `${item.name}<br/>${formatPerformanceValue(item.value.toFixed(2), currency, mode)} · ${item.percent.toFixed(1)}%` },
@@ -57,7 +57,7 @@ export function PortfolioBreakdown({
     tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, formatter: (items: Array<{name:string;value:number}>) => `${items[0]?.name}<br/>${formatPerformanceValue(Number(items[0]?.value ?? 0).toFixed(2), currency, mode)}` },
     xAxis: { type: "category", data: instrumentRows.map(row => shortLabel(row.key)), axisLabel: { color: "#a7b6c7", fontSize: 11, interval: 0 }, axisLine: { lineStyle: { color: "#294154" } }, axisTick: { show: false } },
     yAxis: { type: "value", axisLabel: { color: "#8294a7", fontSize: 10, formatter: (v:number) => formatPerformanceValue(Number(v).toFixed(0), currency, mode) }, splitLine: { lineStyle: { color: "rgba(95,130,155,.16)" } } },
-    series: [{ type: "bar", barMaxWidth: 42, data: instrumentRows.map((row,index) => ({ value: amount(row.pnl), itemStyle: { color: amount(row.pnl) >= 0 ? "#08b981" : "#ef5350", borderRadius: amount(row.pnl) >= 0 ? [5,5,0,0] : [0,0,5,5] } })) }],
+    series: [{ type: "bar", barMaxWidth: 42, data: instrumentRows.map((row) => ({ value: amount(row.pnl), itemStyle: { color: amount(row.pnl) >= 0 ? "#08b981" : "#ef5350", borderRadius: amount(row.pnl) >= 0 ? [5,5,0,0] : [0,0,5,5] } })) }],
   }), [instrumentRows, currency, mode]);
 
   return (
