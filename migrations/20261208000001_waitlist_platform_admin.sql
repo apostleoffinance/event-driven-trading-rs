@@ -55,3 +55,8 @@ FOR EACH ROW EXECUTE FUNCTION prevent_waitlist_admin_event_mutation();
 COMMENT ON TABLE waitlist_applications IS 'Public EdgeNest early-access applications; no trading account or user is provisioned by submission.';
 COMMENT ON TABLE platform_admin_grants IS 'Platform-wide staff permissions, separate from tenant organization roles.';
 COMMENT ON TABLE waitlist_admin_events IS 'Append-only record of platform staff waitlist decisions.';
+
+DROP TRIGGER IF EXISTS trg_waitlist_admin_events_no_truncate ON waitlist_admin_events;
+CREATE TRIGGER trg_waitlist_admin_events_no_truncate
+BEFORE TRUNCATE ON waitlist_admin_events
+FOR EACH STATEMENT EXECUTE FUNCTION prevent_waitlist_admin_event_mutation();
