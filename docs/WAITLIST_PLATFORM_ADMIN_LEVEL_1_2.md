@@ -9,17 +9,22 @@ This change introduces persistent waitlist intake and an internal platform-admin
 - `POST /api/v1/platform-admin/waitlist/{id}/decision`: platform-admin-only APPROVED/REJECTED decision, pending-only and transactionally audited.
 
 ## First platform-admin bootstrap
-Platform grants are deliberately independent of organization OWNER/ADMIN roles. After the migration is applied, bootstrap the first trusted staff account through a controlled database-admin session (never from a public API or client-supplied role):
-```sql
-INSERT INTO platform_admin_grants (user_id, granted_by, grant_reason)
-SELECT id, id, 'Initial EdgeNest platform administrator bootstrap'
-FROM identity_users
-WHERE email = lower('REPLACE-WITH-TRUSTED-STAFF-EMAIL')
-ON CONFLICT (user_id) DO UPDATE
-SET revoked_at = NULL, revoked_by = NULL,
-    grant_reason = EXCLUDED.grant_reason, granted_at = NOW();
+
+Platform grants are deliberately independent of organization OWNER/ADMIN roles. The first trusted staff account must be granted access through the one-shot `bootstrap-platform-admin` operator binary. It uses the migration-owner database credential, verifies that the account exists and is active, requires an explicit matching email confirmation, and writes the grant transactionally. It is not an HTTP endpoint and must never be exposed to public clients.
+
+Run from a trusted operator environment with access to the production identity database:
+
+```bash
+export MIGRATOR_DATABASE_URL='(migration-owner PostgreSQL connection string)'
+export EDGENEST_BOOTSTRAP_PLATFORM_ADMIN_EMAIL='(trusted staff login email)'
+export EDGENEST_BOOTSTRAP_PLATFORM_ADMIN_CONFIRM_EMAIL='(same trusted staff login email)'
+
+cargo run --release -p identity-api --bin bootstrap-platform-admin
 ```
-Run only after independently verifying the target account identity. Record the operator and change in your deployment/change log.
+
+The command is safe to retry: it does not reset the grant timestamp for an already-active grant. It refuses to proceed if the email confirmation differs, the account does not exist, or the account is inactive. The grant records the initial administrator as both the target and grantor because no prior platform administrator exists during first bootstrap.
+
+Unset the environment variables after the one-time operation. Do not add these values to Render service environment variables, GitHub Actions secrets, source control, or a deployment manifest. Record the operator and change in your deployment/change log. After the command succeeds, sign out and sign back into EdgeNest so the browser obtains a fresh session before opening `/admin`.
 
 ## Operational notes
 - The migration is forward-only and must be applied through the existing migration-owner deployment path.
