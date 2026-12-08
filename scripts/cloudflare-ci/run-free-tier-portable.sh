@@ -11,6 +11,7 @@ echo "== MT5 registry contracts =="
 python -m unittest discover -s scripts/mt5-registry -p 'test_*.py' -v
 
 echo "== MT5 Python adapter contracts =="
+export PYTHONPATH="$ROOT:$ROOT/adapters/mt5-python${PYTHONPATH:+:$PYTHONPATH}"
 python -m unittest discover -s adapters/mt5-python/tests -v
 
 echo "== TraderOS migration tooling tests =="
