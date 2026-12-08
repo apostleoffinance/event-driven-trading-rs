@@ -113,5 +113,6 @@ export function PortfolioBreakdown({
         </> : <p className="metric-sub">No instrument P&L data available.</p>}
       </section>
     </div>
+    </div>
   );
 }
