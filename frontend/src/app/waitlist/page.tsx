@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { EDGENEST_LOGO_SRC } from "@/lib/brand-assets";
+import { apiRequest } from "@/lib/api/client";
 import { ArrowRight, Activity, BarChart3, BrainCircuit, CheckCircle2, Network, ShieldCheck, Workflow } from "lucide-react";
 
 type SignupState = "idle" | "submitting" | "success" | "error";
@@ -25,9 +26,10 @@ export default function WaitlistPage() {
     setState("submitting");
     setMessage("");
     try {
-      const response = await fetch("/api/bff/identity/api/v1/waitlist", {
+      await apiRequest("/api/v1/waitlist", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        auth: false,
+        service: "identity",
         body: JSON.stringify({
           full_name: data.get("full_name"),
           email: data.get("email"),
@@ -38,7 +40,6 @@ export default function WaitlistPage() {
           referral_code: data.get("referral_code") || null,
         }),
       });
-      if (!response.ok) throw new Error(response.status === 404 ? "Waitlist registration is not connected yet. Please try again shortly." : "We couldn't submit your request. Please try again.");
       setState("success");
       setMessage("You're on the list. We'll be in touch when early access opens.");
       form.reset();
