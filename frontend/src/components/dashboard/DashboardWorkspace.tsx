@@ -98,7 +98,7 @@ export function DashboardWorkspace({
       .filter(trade => trade.status === "closed" && Boolean(trade.closed_at))
       .map(trade => ({ ...trade, accountName: account.name, accountCurrency: account.currency }))
   ).sort((a, b) => (b.closed_at ?? "").localeCompare(a.closed_at ?? "")).slice(0, 6),
-  [activeAccounts, recentTradeQueries.map(query => query.dataUpdatedAt).join(":")]);
+  [activeAccounts, recentTradeQueries]);
   const ready = activeQueryResults.filter(q => q?.data).map(q => q!.data as JournalAnalytics);
   const currencies = [...new Set(activeAccounts.map(a => a.currency))];
   const commonCurrency = currencies.length === 1 ? currencies[0] : null;
