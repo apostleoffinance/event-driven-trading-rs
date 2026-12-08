@@ -19,7 +19,7 @@ export default function LoginPage() {
   useEffect(() => {
     let active = true;
     void restoreSession().then(user => {
-      if (active && user) router.replace("/");
+      if (active && user) router.replace("/workspace");
     });
     return () => { active = false; };
   }, [router]);
@@ -32,7 +32,7 @@ export default function LoginPage() {
       if (mode === "register") await register(email, displayName, password);
       else await login(email, password);
       const requested = new URLSearchParams(window.location.search).get("next");
-      const destination = requested && requested.startsWith("/") && !requested.startsWith("//") ? requested : "/";
+      const destination = requested && requested.startsWith("/") && !requested.startsWith("//") ? requested : "/workspace";
       router.replace(destination);
       router.refresh();
     } catch (e) {
