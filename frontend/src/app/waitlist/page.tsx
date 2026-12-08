@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 import { ArrowRight, BarChart3, CheckCircle2, ChevronRight, CircleDollarSign, Layers3, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
 
 type SignupState = "idle" | "submitting" | "success" | "error";
@@ -45,7 +46,7 @@ export default function WaitlistPage() {
       <div className="waitlist-glow waitlist-glow-two" />
       <div className="waitlist-frame">
         <header className="waitlist-nav">
-          <a className="waitlist-brand" href="/" aria-label="EdgeNest home">
+          <Link className="waitlist-brand" href="/" aria-label="EdgeNest home">
             <span className="waitlist-brand-mark"><Layers3 size={19} strokeWidth={2.5} /></span>
             <span>EdgeNest</span>
             <span className="waitlist-paper">PAPER</span>
@@ -121,7 +122,7 @@ export default function WaitlistPage() {
             <p className="waitlist-privacy">Your details are used only for EdgeNest access and product updates. We don't sell your personal information.</p>
           </form>
         </section>
-        <footer className="waitlist-footer"><a className="waitlist-brand" href="/"><span className="waitlist-brand-mark"><Layers3 size={17}/></span><span>EdgeNest</span></a><span>Trading with structure. Growing with intention.</span><a href="mailto:hello@edgenest.app">Contact the team <ChevronRight size={13}/></a></footer>
+        <footer className="waitlist-footer"><Link className="waitlist-brand" href="/"><span className="waitlist-brand-mark"><Layers3 size={17}/></span><span>EdgeNest</span></Link><span>Trading with structure. Growing with intention.</span><a href="mailto:hello@edgenest.app">Contact the team <ChevronRight size={13}/></a></footer>
       </div>
     </main>
   );
