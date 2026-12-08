@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import Link from "next/link";
 import { ArrowLeft, RefreshCw, ShieldCheck, Clock3, Activity, UserRound } from "lucide-react";
 import { apiRequest, ApiError } from "@/lib/api/client";
 type Session={status:string;issued_at:string;last_used_at:string;expires_at:string;revoked_at:string|null;revocation_reason:string|null};
@@ -15,7 +16,7 @@ export default function PlatformUserDetailPage(){
  useEffect(()=>{void load();},[load]);
  const u=data?.user;
  return <div className="platform-admin">
-  <div className="platform-user-breadcrumb"><a href="/admin/users"><ArrowLeft size={14}/> Back to users</a></div>
+  <div className="platform-user-breadcrumb"><Link href="/admin/users"><ArrowLeft size={14}/> Back to users</Link></div>
   <header className="page-header platform-admin-header"><div><span className="analytics-eyebrow">PLATFORM / USERS / PROFILE</span><h1>{u?.display_name??"User profile"}</h1><p>Identity record and account session history.</p></div><button className="btn" onClick={()=>void load()} disabled={loading}><RefreshCw size={14}/> Refresh</button></header>
   {error&&<div className="error platform-admin-alert" role="alert"><strong>Unable to load profile</strong><span>{error}</span><button className="btn" onClick={()=>void load()}>Try again</button></div>}
   {loading?<div className="loading">Loading user profile…</div>:u?<>
