@@ -149,7 +149,7 @@ export default function PortfolioPage() {
         title="Portfolio"
         description="Account → Positions → Exposure → P&L. Analytical view only — no rebalancing."
       />
-      <TradingPerformanceReport trades={journalTrades} currency={currency ?? "USD"} initialBalance={journalInitial} />
+      <TradingPerformanceReport trades={journalTrades} currency={currency ?? "USD"} initialBalance={journalAccounts.filter(account => account.currency.toUpperCase() === (currency ?? "USD").toUpperCase()).reduce((sum, account) => sum + amount(account.initial_balance), 0)} />
       {useJournalFallback ? (
         <p className="metric-sub" role="status">Showing Journal-ledger portfolio metrics because broker-reported equity is unavailable. Linked accounts are counted once; Journal and broker figures are never added together.</p>
       ) : null}
