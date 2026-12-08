@@ -12,7 +12,6 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { formatPct } from "@/lib/format";
 import { formatPerformanceValue, usePerformanceDisplay } from "@/features/performance/PerformanceDisplayProvider";
 import { getRepositories } from "@/lib/repositories";
-import type { Account } from "@/types/domain";
 import { journalApi } from "@/lib/api/journal";
 
 export default function AccountsPage() {
@@ -23,7 +22,7 @@ export default function AccountsPage() {
   const [initialCapital, setInitialCapital] = useState("10000");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Account | null>(null);
+  const [selectedExecutionAccountId, setSelectedExecutionAccountId] = useState("");
   const [selectedJournalAccountId, setSelectedJournalAccountId] = useState("");
   const { data: journalAccounts = [], isLoading: journalLoading } = useQuery({ queryKey: ["journal","accounts"], queryFn: journalApi.listAccounts });
   const linkMutation = useMutation({ mutationFn: ({id, linkedId}:{id:string;linkedId:string|null}) => journalApi.linkTradingAccount(id, linkedId), onSuccess: async () => { await queryClient.invalidateQueries({queryKey:["journal","accounts"]}); await queryClient.invalidateQueries({queryKey:["journal","portfolio"]}); } });
@@ -33,7 +32,7 @@ export default function AccountsPage() {
     queryFn: () => getRepositories().accounts.listAccounts(),
   });
 
-  const featuredAccount = selected ?? data[0];
+  const featuredAccount = data.find((account)=>account.id===selectedExecutionAccountId) ?? data[0];
 
   return (
     <div className="accounts-workspace">
@@ -58,7 +57,7 @@ export default function AccountsPage() {
         </section>
       ) : null}
       <section className="panel accounts-picker-panel" aria-label="Execution account selector">
-        <div className="accounts-picker-heading"><div><span className="metric-label">EXECUTION ACCOUNTS</span><p className="metric-sub">Choose an account to view its snapshot above.</p></div><label className="accounts-select-wrap"><span className="sr-only">Select execution account</span><select className="input accounts-select" value={featuredAccount?.id ?? ""} disabled={!data.length} onChange={(event)=>setSelected(data.find((account)=>account.id===event.target.value) ?? null)}><option value="" disabled>Select an account</option>{data.map((account)=><option key={account.id} value={account.id}>{account.name} · {account.venueName}</option>)}</select><ChevronDown size={15} aria-hidden="true"/></label></div>
+        <div className="accounts-picker-heading"><div><span className="metric-label">EXECUTION ACCOUNTS</span><p className="metric-sub">Choose an account to view its snapshot above.</p></div><label className="accounts-select-wrap"><span className="sr-only">Select execution account</span><select className="input accounts-select" value={featuredAccount?.id ?? ""} disabled={!data.length} onChange={(event)=>setSelectedExecutionAccountId(event.target.value)}><option value="" disabled>Select an account</option>{data.map((account)=><option key={account.id} value={account.id}>{account.name} · {account.venueName}</option>)}</select><ChevronDown size={15} aria-hidden="true"/></label></div>
         {isLoading ? <div className="loading">Loading trading accounts…</div> : isError ? <div className="error" role="alert">{(error as Error).message ?? "Failed to load trading accounts."}</div> : data.length===0 ? <p className="metric-sub">No execution accounts are available in this workspace yet. You can create a Paper Account, or ask your organization owner to check whether an existing account has been assigned to this workspace.</p> : <div className="accounts-picker-meta"><span>{data.length} account{data.length===1?"":"s"} available</span><span>{featuredAccount?.environment ?? "—"} environment</span><span>{featuredAccount?.status ?? "—"}</span></div>}
       </section>
       <section className="panel accounts-journal-panel" style={{ marginTop: 14 }}>
@@ -109,42 +108,6 @@ export default function AccountsPage() {
                 <button className="btn" type="button" disabled={creating} onClick={() => setCreateOpen(false)}>Cancel</button>
               </div>
             </form>
-          </aside>
-        </>
-      ) : null}
-      {selected ? (
-        <>
-          <button
-            type="button"
-            className="drawer-backdrop"
-            aria-label="Close account"
-            onClick={() => setSelected(null)}
-          />
-          <aside className="drawer" role="dialog" aria-label="Account detail">
-            <h2 style={{ marginTop: 0, fontSize: 16, fontWeight: 500 }}>
-              {selected.name}
-            </h2>
-            <div className="metric-sub">Account {selected.id}</div>
-            <div className="metric-sub">
-              Venue {selected.venueName} ({selected.venueId})
-            </div>
-            <div className="metric-sub num">
-              Equity {formatPerformanceValue(selected.equity,"USD",performanceMode)}
-            </div>
-            <div className="metric-sub num">
-              Available {formatPerformanceValue(selected.availableCapital,"USD",performanceMode)}
-            </div>
-            <div className="metric-sub">
-              Open positions {selected.openPositionCount}
-            </div>
-            <button
-              type="button"
-              className="btn"
-              style={{ marginTop: 12 }}
-              onClick={() => setSelected(null)}
-            >
-              Close
-            </button>
           </aside>
         </>
       ) : null}
