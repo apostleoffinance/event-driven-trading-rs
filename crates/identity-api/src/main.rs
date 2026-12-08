@@ -129,7 +129,10 @@ async fn main() {
         .route("/api/v1/auth/me", get(service::me))
         .route("/api/v1/waitlist", post(waitlist::submit))
         .route("/api/v1/platform-admin/waitlist", get(waitlist::list))
-        .route("/api/v1/platform-admin/waitlist/{id}/decision", post(waitlist::decide))
+        .route(
+            "/api/v1/platform-admin/waitlist/{id}/decision",
+            post(waitlist::decide),
+        )
         .with_state(state)
         .layer(cors);
 
