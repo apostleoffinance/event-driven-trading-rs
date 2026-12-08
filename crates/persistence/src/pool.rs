@@ -33,6 +33,21 @@ fn is_known_recovery_history(versions: &[i64]) -> bool {
     versions == KNOWN_RECOVERY_HISTORY.as_slice()
 }
 
+/// Recognize the exact complete schema immediately before the waitlist
+/// migration. This is a supported forward-upgrade point, not a blanket
+/// allowance for arbitrary partial histories.
+fn is_complete_pre_waitlist_history(
+    versions: &[i64],
+    current: &BTreeMap<i64, Vec<u8>>,
+) -> bool {
+    let expected = current
+        .keys()
+        .filter(|version| **version < 20261208000001)
+        .copied()
+        .collect::<Vec<_>>();
+    versions == expected
+}
+
 /// Connect to PostgreSQL using `DATABASE_URL`.
 pub async fn connect(database_url: &str) -> PersistenceResult<PgPool> {
     let pool = PgPoolOptions::new()
@@ -193,8 +208,15 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             .filter(|version| **version < 20261125000002)
             .copied()
             .collect::<Vec<_>>();
+        let waitlist_previous_complete = current
+            .keys()
+            .filter(|version| **version < 20261208000001)
+            .copied()
+            .collect::<Vec<_>>();
         let current_complete = current.keys().copied().collect::<Vec<_>>();
         let recovery_history = is_known_recovery_history(&applied_versions);
+        let waitlist_predecessor =
+            is_complete_pre_waitlist_history(&applied_versions, &current);
         let recognized = applied_versions == core_history
             || applied_versions == historical_complete
             || applied_versions == e2_complete
@@ -203,6 +225,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             || applied_versions == i1_complete
             || applied_versions == workspace_previous_complete
             || applied_versions == workspace_m1_complete
+            || applied_versions == waitlist_previous_complete
             || applied_versions == current_complete
             || recovery_history;
         if !recognized {
@@ -226,18 +249,22 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || applied_versions == r2_complete
                 || applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
-                || applied_versions == workspace_m1_complete;
+                || applied_versions == workspace_m1_complete
+                || waitlist_predecessor;
             let has_r3 = applied_versions == r3_complete
                 || applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
-                || applied_versions == workspace_m1_complete;
+                || applied_versions == workspace_m1_complete
+                || waitlist_predecessor;
             let has_i1 = applied_versions == i1_complete
                 || applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
-                || applied_versions == workspace_m1_complete;
+                || applied_versions == workspace_m1_complete
+                || waitlist_predecessor;
             let has_i1_hardening = applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
-                || applied_versions == workspace_m1_complete;
+                || applied_versions == workspace_m1_complete
+                || waitlist_predecessor;
             validate_recognized_schema(connection, true, has_e2, has_r3, has_i1, has_i1_hardening)
                 .await?;
         }
@@ -724,7 +751,62 @@ pub async fn validate_identity_runtime_role(pool: &PgPool) -> PersistenceResult<
 
 #[cfg(test)]
 mod migration_history_tests {
-    use super::{is_known_recovery_history, KNOWN_RECOVERY_HISTORY};
+    use super::{
+        is_complete_pre_waitlist_history, is_known_recovery_history, KNOWN_RECOVERY_HISTORY,
+    };
+    use std::collections::BTreeMap;
+
+    fn current_migrations() -> BTreeMap<i64, Vec<u8>> {
+        [
+            20260306000001, 20260906000001, 20261027000001, 20261027000002,
+            20261027000003, 20261027000004, 20261106000001, 20261106000002,
+            20261107000002, 202611070001, 202611070002, 20261109000001,
+            20261111000001, 20261111000002, 20261111000003, 20261112000001,
+            20261112000002, 202611120001, 20261113000001, 20261114000001,
+            20261114000002, 20261115000001, 20261119000001, 20261119000002,
+            20261125000001, 20261125000002, 20261127000001, 20261208000001,
+        ]
+        .into_iter()
+        .map(|version| (version, Vec::new()))
+        .collect()
+    }
+
+    #[test]
+    fn accepts_exact_complete_pre_waitlist_history() {
+        let current = current_migrations();
+        let predecessor = current
+            .keys()
+            .filter(|version| **version < 20261208000001)
+            .copied()
+            .collect::<Vec<_>>();
+        assert_eq!(predecessor.len(), 27);
+        assert!(is_complete_pre_waitlist_history(&predecessor, &current));
+    }
+
+    #[test]
+    fn rejects_pre_waitlist_history_with_missing_version() {
+        let current = current_migrations();
+        let mut predecessor = current
+            .keys()
+            .filter(|version| **version < 20261208000001)
+            .copied()
+            .collect::<Vec<_>>();
+        predecessor.remove(10);
+        assert!(!is_complete_pre_waitlist_history(&predecessor, &current));
+    }
+
+    #[test]
+    fn rejects_pre_waitlist_history_with_unrecognized_extra_version() {
+        let current = current_migrations();
+        let mut predecessor = current
+            .keys()
+            .filter(|version| **version < 20261208000001)
+            .copied()
+            .collect::<Vec<_>>();
+        predecessor.push(20261209000001);
+        predecessor.sort_unstable();
+        assert!(!is_complete_pre_waitlist_history(&predecessor, &current));
+    }
 
     #[test]
     fn accepts_only_the_exact_inspected_recovery_ledger() {
