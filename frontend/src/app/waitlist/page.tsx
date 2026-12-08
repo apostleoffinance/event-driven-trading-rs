@@ -99,7 +99,7 @@ export default function WaitlistPage() {
           <label className="waitlist-v2-consent"><input type="checkbox" required/><span>I agree to receive EdgeNest early-access updates and understand I can unsubscribe at any time.</span></label>
           <button type="submit" disabled={state==="submitting"}>{state==="submitting"?"Submitting...":"Join the waitlist"} <ArrowRight size={16}/></button>
           {message&&<p className={`waitlist-v2-feedback ${state}`} role="status">{message}</p>}
-          <p className="waitlist-v2-privacy">Your details are used only for EdgeNest access and product updates. We don't sell your personal information.</p>
+          <p className="waitlist-v2-privacy">Your details are used only for EdgeNest access and product updates. We don&apos;t sell your personal information.</p>
         </form>
       </section>
       <footer className="waitlist-v2-footer"><Link href="/"><img src={EDGENEST_LOGO_SRC} alt="EdgeNest"/></Link><span>Clarity for the process. Discipline for the trade.</span><a href="mailto:hello@edgenest.app">Contact the team <ArrowRight size={13}/></a></footer>
