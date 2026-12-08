@@ -32,7 +32,7 @@ export default function LoginPage() {
       if (mode === "register") await register(email, displayName, password);
       else await login(email, password);
       const requested = new URLSearchParams(window.location.search).get("next");
-      const destination = requested && requested.startsWith("/") && !requested.startsWith("//") ? requested : "/workspace";
+      const destination = requested && requested !== "/" && requested !== "/waitlist" && requested !== "/login" && requested.startsWith("/") && !requested.startsWith("//") ? requested : "/workspace";
       router.replace(destination);
       router.refresh();
     } catch (e) {
