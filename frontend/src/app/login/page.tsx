@@ -109,7 +109,6 @@ export default function LoginPage() {
             {mode === "login" ? "Register" : "Sign in"}
           </button>
         </p>
-        <p className="auth-footnote">Your session is protected with secure, HTTP-only authentication cookies.</p>
       </section>
     </main>
   );
