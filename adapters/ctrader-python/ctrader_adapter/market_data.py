@@ -43,6 +43,8 @@ def spot_to_quote(event: Any, digits: int) -> dict[str, Any]:
     for field in ("bid", "ask"):
         if event.HasField(field): result[field] = _price(int(getattr(event, field)), digits)
     if result["timestamp_ms"] <= 0: raise ValueError("cTrader spot event has no valid timestamp")
+    if any(Decimal(result[field]) <= 0 for field in ("bid", "ask") if field in result):
+        raise ValueError("cTrader spot event contains a non-positive price")
     if "bid" in result and "ask" in result and Decimal(result["ask"]) < Decimal(result["bid"]):
         raise ValueError("cTrader spot event ask is below bid")
     return result
