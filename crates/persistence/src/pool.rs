@@ -48,6 +48,21 @@ fn is_complete_pre_waitlist_history(
     versions == expected
 }
 
+/// Exact complete schema state after waitlist administration and before the
+/// Journal lifecycle audit migration. This deliberately accepts only the
+/// complete migration prefix ending at 20261208000001.
+fn is_complete_pre_lifecycle_history(
+    versions: &[i64],
+    current: &BTreeMap<i64, Vec<u8>>,
+) -> bool {
+    let expected = current
+        .keys()
+        .filter(|version| **version < 20261209000001)
+        .copied()
+        .collect::<Vec<_>>();
+    versions == expected
+}
+
 /// Connect to PostgreSQL using `DATABASE_URL`.
 pub async fn connect(database_url: &str) -> PersistenceResult<PgPool> {
     let pool = PgPoolOptions::new()
@@ -213,10 +228,17 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             .filter(|version| **version < 20261208000001)
             .copied()
             .collect::<Vec<_>>();
+        let lifecycle_previous_complete = current
+            .keys()
+            .filter(|version| **version < 20261209000001)
+            .copied()
+            .collect::<Vec<_>>();
         let current_complete = current.keys().copied().collect::<Vec<_>>();
         let recovery_history = is_known_recovery_history(&applied_versions);
         let waitlist_predecessor =
             is_complete_pre_waitlist_history(&applied_versions, &current);
+        let lifecycle_predecessor =
+            is_complete_pre_lifecycle_history(&applied_versions, &current);
         let recognized = applied_versions == core_history
             || applied_versions == historical_complete
             || applied_versions == e2_complete
@@ -226,6 +248,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             || applied_versions == workspace_previous_complete
             || applied_versions == workspace_m1_complete
             || applied_versions == waitlist_previous_complete
+            || applied_versions == lifecycle_previous_complete
             || applied_versions == current_complete
             || recovery_history;
         if !recognized {
@@ -250,23 +273,33 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
                 || applied_versions == workspace_m1_complete
-                || waitlist_predecessor;
+                || waitlist_predecessor
+                || lifecycle_predecessor;
             let has_r3 = applied_versions == r3_complete
                 || applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
                 || applied_versions == workspace_m1_complete
-                || waitlist_predecessor;
+                || waitlist_predecessor
+                || lifecycle_predecessor;
             let has_i1 = applied_versions == i1_complete
                 || applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
                 || applied_versions == workspace_m1_complete
-                || waitlist_predecessor;
+                || waitlist_predecessor
+                || lifecycle_predecessor;
             let has_i1_hardening = applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
                 || applied_versions == workspace_m1_complete
-                || waitlist_predecessor;
+                || waitlist_predecessor
+                || lifecycle_predecessor;
             validate_recognized_schema(connection, true, has_e2, has_r3, has_i1, has_i1_hardening)
                 .await?;
+            if lifecycle_predecessor || applied_versions == current_complete {
+                validate_waitlist_schema(connection).await?;
+            }
+            if applied_versions == current_complete {
+                validate_journal_lifecycle_schema(connection).await?;
+            }
         }
     }
 
@@ -476,6 +509,34 @@ async fn validate_recovery_schema(connection: &mut PgConnection) -> PersistenceR
     if !safe {
         return Err(crate::error::PersistenceError::Other(
             "known recovery migration history does not match the inspected predecessor schema or migration data preconditions; no migrations were applied".into(),
+        ));
+    }
+    Ok(())
+}
+
+async fn validate_waitlist_schema(connection: &mut PgConnection) -> PersistenceResult<()> {
+    let valid: bool = sqlx::query_scalar(
+        "SELECT to_regclass('public.waitlist_applications') IS NOT NULL AND to_regclass('public.platform_admin_grants') IS NOT NULL AND to_regclass('public.waitlist_admin_events') IS NOT NULL AND to_regclass('public.uq_waitlist_applications_email') IS NOT NULL AND to_regclass('public.idx_waitlist_applications_status_created') IS NOT NULL AND to_regclass('public.idx_platform_admin_grants_active') IS NOT NULL AND to_regclass('public.idx_waitlist_admin_events_application') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.waitlist_admin_events'::regclass AND tgname='trg_waitlist_admin_events_immutable' AND NOT tgisinternal) AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.waitlist_admin_events'::regclass AND tgname='trg_waitlist_admin_events_no_truncate' AND NOT tgisinternal)",
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    if !valid {
+        return Err(crate::error::PersistenceError::Other(
+            "waitlist migration history is present but required tables, indexes, or append-only audit triggers are missing".into(),
+        ));
+    }
+    Ok(())
+}
+
+async fn validate_journal_lifecycle_schema(connection: &mut PgConnection) -> PersistenceResult<()> {
+    let valid: bool = sqlx::query_scalar(
+        "SELECT to_regclass('public.journal_account_lifecycle_events') IS NOT NULL AND to_regclass('public.journal_account_lifecycle_events_owner_time_idx') IS NOT NULL",
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    if !valid {
+        return Err(crate::error::PersistenceError::Other(
+            "Journal lifecycle migration history is present but required lifecycle audit schema objects are missing".into(),
         ));
     }
     Ok(())
@@ -752,7 +813,8 @@ pub async fn validate_identity_runtime_role(pool: &PgPool) -> PersistenceResult<
 #[cfg(test)]
 mod migration_history_tests {
     use super::{
-        is_complete_pre_waitlist_history, is_known_recovery_history, KNOWN_RECOVERY_HISTORY,
+        is_complete_pre_waitlist_history, is_complete_pre_lifecycle_history,
+        is_known_recovery_history, KNOWN_RECOVERY_HISTORY,
     };
     use std::collections::BTreeMap;
 
@@ -765,6 +827,7 @@ mod migration_history_tests {
             20261112000002, 202611120001, 20261113000001, 20261114000001,
             20261114000002, 20261115000001, 20261119000001, 20261119000002,
             20261125000001, 20261125000002, 20261127000001, 20261208000001,
+            20261209000001,
         ]
         .into_iter()
         .map(|version| (version, Vec::new()))
@@ -806,6 +869,43 @@ mod migration_history_tests {
         predecessor.push(20261209000001);
         predecessor.sort_unstable();
         assert!(!is_complete_pre_waitlist_history(&predecessor, &current));
+    }
+
+    #[test]
+    fn accepts_exact_complete_post_waitlist_pre_lifecycle_history() {
+        let current = current_migrations();
+        let predecessor = current
+            .keys()
+            .filter(|version| **version < 20261209000001)
+            .copied()
+            .collect::<Vec<_>>();
+        assert_eq!(predecessor.last(), Some(&20261208000001));
+        assert!(is_complete_pre_lifecycle_history(&predecessor, &current));
+    }
+
+    #[test]
+    fn rejects_post_waitlist_history_with_missing_version() {
+        let current = current_migrations();
+        let mut predecessor = current
+            .keys()
+            .filter(|version| **version < 20261209000001)
+            .copied()
+            .collect::<Vec<_>>();
+        predecessor.remove(10);
+        assert!(!is_complete_pre_lifecycle_history(&predecessor, &current));
+    }
+
+    #[test]
+    fn rejects_post_waitlist_history_with_unrecognized_extra_version() {
+        let current = current_migrations();
+        let mut predecessor = current
+            .keys()
+            .filter(|version| **version < 20261209000001)
+            .copied()
+            .collect::<Vec<_>>();
+        predecessor.push(20261210000001);
+        predecessor.sort_unstable();
+        assert!(!is_complete_pre_lifecycle_history(&predecessor, &current));
     }
 
     #[test]
