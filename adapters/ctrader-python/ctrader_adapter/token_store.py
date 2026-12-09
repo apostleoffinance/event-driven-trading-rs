@@ -1,6 +1,6 @@
 """AES-256-GCM encrypted cTrader token persistence. Key is supplied by secret manager."""
 from __future__ import annotations
-import base64, json, os, tempfile
+import base64, json, os, tempfile, time
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from .oauth import TokenSet
@@ -12,7 +12,7 @@ class EncryptedTokenStore:
         if len(self._key)!=32:raise ValueError("CTRADER_TOKEN_KEY must decode to exactly 32 bytes")
         self.path=Path(path)
     def save(self,tokens:TokenSet)->None:
-        nonce=os.urandom(12);plain=json.dumps({"access_token":tokens.access_token,"refresh_token":tokens.refresh_token,"expires_in":tokens.expires_in,"token_type":tokens.token_type}).encode()
+        nonce=os.urandom(12);plain=json.dumps({"access_token":tokens.access_token,"refresh_token":tokens.refresh_token,"expires_in":tokens.expires_in,"token_type":tokens.token_type,"saved_at":time.time()}).encode()
         blob=b"ENCT1"+nonce+AESGCM(self._key).encrypt(nonce,plain,b"edgenest-ctrader-token-v1")
         self.path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
         fd,tmp=tempfile.mkstemp(prefix=".ctrader-token-",dir=self.path.parent)
@@ -29,7 +29,12 @@ class EncryptedTokenStore:
         try:
             plain=AESGCM(self._key).decrypt(raw[5:17],raw[17:],b"edgenest-ctrader-token-v1")
             data=json.loads(plain)
-            return TokenSet(str(data["access_token"]),str(data["refresh_token"]),int(data["expires_in"]),str(data.get("token_type","Bearer")))
-        except Exception as exc:raise ValueError("cannot decrypt cTrader token file; verify secret key") from None
+            remaining=int(data["expires_in"]-(time.time()-float(data["saved_at"])))
+            if remaining<=0:raise ValueError("stored cTrader token has expired")
+            return TokenSet(str(data["access_token"]),str(data["refresh_token"]),remaining,str(data.get("token_type","Bearer")))
+        except ValueError as exc:
+            if "expired" in str(exc):raise
+            raise ValueError("cannot decrypt cTrader token file; verify secret key") from None
+        except Exception:raise ValueError("cannot decrypt cTrader token file; verify secret key") from None
     def delete(self)->None:
         self.path.unlink(missing_ok=True)
