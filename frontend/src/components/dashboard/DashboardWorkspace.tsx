@@ -277,10 +277,10 @@ export function DashboardWorkspace({
     {isVisible("execution") ? <section className="panel dashboard-panel dashboard-accounts">
       <div className="dashboard-panel-heading"><div><h2>Broker portfolio</h2><p>Broker-reported capital and exposure, kept separate from Journal performance.</p></div><Link href="/accounts" className="dashboard-text-link">Manage connections ↗</Link></div>
       {executionConnected ? portfolio ? <div className="dashboard-execution-totals">
-        <div><small>Portfolio equity</small><strong>{showMoney(portfolio.totalEquity)}</strong></div>
-        <div><small>Available capital</small><strong>{showMoney(portfolio.availableCapital)}</strong></div>
-        <div><small>Daily P&amp;L</small><strong className={finite(portfolio.dailyPnl)>=0?"pos":"neg"}>{showMoney(portfolio.dailyPnl)}</strong></div>
-        <div><small>Gross exposure</small><strong>{showMoney(portfolio.grossExposure)}</strong></div>
+        <div><small>{selectedExecutionAccount ? "Account equity" : "Portfolio equity"}</small><strong>{displayedPortfolioEquity == null ? "—" : showMoney(displayedPortfolioEquity)}</strong></div>
+        <div><small>{selectedExecutionAccount ? "Account balance" : "Available capital"}</small><strong>{showMoney(selectedExecutionAccount?.balance ?? portfolio.availableCapital)}</strong></div>
+        <div><small>Daily P&amp;L</small><strong className={finite(selectedExecutionAccount?.dailyPnl ?? portfolio.dailyPnl)>=0?"pos":"neg"}>{showMoney(selectedExecutionAccount?.dailyPnl ?? portfolio.dailyPnl)}</strong></div>
+        <div><small>{selectedExecutionAccount ? "Unrealized P&amp;L" : "Gross exposure"}</small><strong>{showMoney(selectedExecutionAccount?.unrealizedPnl ?? portfolio.grossExposure)}</strong></div>
       </div> : <p className="muted">Broker portfolio values are currently unavailable.</p> : <div className="dashboard-empty-inline"><span>No execution account is connected. Your Journal analytics remain available independently.</span><Link href="/accounts" className="btn primary">Connect an account</Link></div>}
     </section> : null}
 
