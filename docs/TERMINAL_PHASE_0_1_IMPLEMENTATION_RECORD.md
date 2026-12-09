@@ -55,7 +55,7 @@
 - The host must store OAuth tokens in an encrypted secret store; this package does not persist secrets to disk.
 - Run the Twisted SDK in a dedicated worker process, not in Next.js or inside the Rust Tokio runtime.
 - The session re-authenticates the app/account and restores active subscriptions when the Twisted client reconnects. A host supervisor still owns worker process restarts, durable refresh-token storage/rotation and health reporting.
-- The Python connector emits versioned normalised events to its host callback but is not yet registered as a Rust `CandleProvider` and does not publish to the Rust service over an authenticated ingestion transport. Do not present cTrader data in the terminal as connected until this final vertical slice is implemented and verified.
+- The Python connector emits versioned normalised events to its host callback, handles live trendbars carried within spot events, restores subscriptions after reconnect and surfaces account/token invalidation for host-driven token rotation. It is not yet registered as a Rust `CandleProvider` and does not publish to the Rust service over an authenticated ingestion transport. Do not present cTrader data in the terminal as connected until this final vertical slice is implemented and verified.
 
 ## Validation checklist
 
