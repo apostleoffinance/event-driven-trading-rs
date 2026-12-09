@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { GradientAccountCard } from "@/components/data-display/GradientAccountCard";
 import { MetricCard } from "@/components/data-display/MetricCard";
-import { ChevronDown, Trash2 } from "lucide-react";
+import { Archive, ChevronDown, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { formatPct } from "@/lib/format";
 import { formatPerformanceValue, usePerformanceDisplay } from "@/features/performance/PerformanceDisplayProvider";
@@ -27,6 +27,10 @@ export default function AccountsPage() {
   const { data: journalAccounts = [], isLoading: journalLoading } = useQuery({ queryKey: ["journal","accounts"], queryFn: journalApi.listAccounts });
   const linkMutation = useMutation({ mutationFn: ({id, linkedId}:{id:string;linkedId:string|null}) => journalApi.linkTradingAccount(id, linkedId), onSuccess: async () => { await queryClient.invalidateQueries({queryKey:["journal","accounts"]}); await queryClient.invalidateQueries({queryKey:["journal","portfolio"]}); } });
   const archiveMutation = useMutation({ mutationFn: (id:string) => journalApi.archiveAccount(id), onSuccess: async () => { await queryClient.invalidateQueries({queryKey:["journal","accounts"]}); await queryClient.invalidateQueries({queryKey:["journal","portfolio"]}); await queryClient.invalidateQueries({queryKey:["journal","trades"]}); setSelectedJournalAccountId(""); } });
+  const permanentDeleteMutation = useMutation({
+    mutationFn: ({id,confirmationName,reason}:{id:string;confirmationName:string;reason:string}) => journalApi.permanentlyDeleteAccount(id,confirmationName,reason),
+    onSuccess: async () => { await queryClient.invalidateQueries({queryKey:["journal","accounts"]}); await queryClient.invalidateQueries({queryKey:["journal","portfolio"]}); await queryClient.invalidateQueries({queryKey:["journal","trades"]}); setSelectedJournalAccountId(""); }
+  });
   const { data = [], isLoading, isError, error } = useQuery({
     queryKey: ["accounts"],
     queryFn: () => getRepositories().accounts.listAccounts(),
@@ -66,12 +70,24 @@ export default function AccountsPage() {
         </div>
         {journalLoading ? <div className="loading">Loading Journal accounts…</div> : (() => { const activeJournalAccounts=journalAccounts.filter((a)=>!a.archived); const account=activeJournalAccounts.find((a)=>a.id===selectedJournalAccountId) ?? activeJournalAccounts[0]; return !account ? <p className="metric-sub">No active Journal accounts found.</p> : <div className="journal-account-detail">
           <div className="journal-account-detail-main"><div><span className="metric-label">SELECTED JOURNAL ACCOUNT</span><h3>{account.name}</h3><p className="metric-sub">{account.account_type} · {account.broker || "No broker specified"} · {account.currency}</p></div><div className="journal-account-balance"><span className="metric-label">INITIAL BALANCE</span><strong>{formatPerformanceValue(account.initial_balance,account.currency,performanceMode)}</strong></div></div>
-          <div className="journal-account-detail-footer"><label className="journal-account-link-field"><span className="metric-label">LINKED TRADING ACCOUNT</span><select aria-label={`Trading account for ${account.name}`} className="input" value={account.linked_trading_account_id || ""} disabled={linkMutation.isPending} onChange={(event)=>linkMutation.mutate({id:account.id,linkedId:event.target.value || null})}><option value="">Journal only — not linked</option>{data.map((trading)=><option key={trading.id} value={trading.id}>{trading.name} · {trading.venueName}</option>)}</select></label><button type="button" className="icon-button danger-icon-button" title={`Archive ${account.name}`} aria-label={`Archive Journal account ${account.name}`} disabled={archiveMutation.isPending} onClick={()=>{if(window.confirm(`Archive “${account.name}”? Its historical trades and records will be preserved, but the account will no longer be active.`))archiveMutation.mutate(account.id);}}><Trash2 size={17}/></button></div>
+          <div className="journal-account-detail-footer"><label className="journal-account-link-field"><span className="metric-label">LINKED TRADING ACCOUNT</span><select aria-label={`Trading account for ${account.name}`} className="input" value={account.linked_trading_account_id || ""} disabled={linkMutation.isPending} onChange={(event)=>linkMutation.mutate({id:account.id,linkedId:event.target.value || null})}><option value="">Journal only — not linked</option>{data.map((trading)=><option key={trading.id} value={trading.id}>{trading.name} · {trading.venueName}</option>)}</select></label><div className="journal-account-actions">
+            <button type="button" className="icon-button danger-icon-button" title={`Archive ${account.name}`} aria-label={`Archive Journal account ${account.name}`} disabled={archiveMutation.isPending || permanentDeleteMutation.isPending} onClick={()=>{if(window.confirm(`Archive “${account.name}”? Its trades, screenshots and historical records will be preserved. You can no longer add trades to this account.`))archiveMutation.mutate(account.id);}}><Archive size={16}/></button>
+            <button type="button" className="icon-button danger-icon-button" title={`Permanently delete ${account.name}`} aria-label={`Permanently delete Journal account ${account.name}`} disabled={archiveMutation.isPending || permanentDeleteMutation.isPending} onClick={()=>{
+              const confirmationName=window.prompt(`Permanent deletion is only allowed for an empty, unlinked Journal account. Type the exact account name to continue:\\n\\n${account.name}`);
+              if(confirmationName===null)return;
+              if(confirmationName!==account.name){window.alert("The account name did not match. Nothing was deleted.");return;}
+              const reason=window.prompt("Why are you permanently deleting this empty Journal account?");
+              if(reason===null)return;
+              permanentDeleteMutation.mutate({id:account.id,confirmationName,reason});
+            }}><Trash2 size={16}/></button>
+          </div></div>
         </div>; })()}
         {linkMutation.isError ? <p className="error" role="alert">{(linkMutation.error as Error).message}</p> : null}
         {archiveMutation.isError ? <p className="error" role="alert">{(archiveMutation.error as Error).message}</p> : null}
+        {permanentDeleteMutation.isError ? <p className="error" role="alert">{(permanentDeleteMutation.error as Error).message}</p> : null}
         {linkMutation.isSuccess ? <p className="metric-sub" role="status">Account link updated.</p> : null}
         {archiveMutation.isSuccess ? <p className="metric-sub" role="status">Journal account archived. Its historical records remain preserved.</p> : null}
+        {permanentDeleteMutation.isSuccess ? <p className="metric-sub" role="status">Empty Journal account permanently deleted.</p> : null}
       </section>
       {createOpen ? (
         <>
