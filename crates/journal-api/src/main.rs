@@ -175,6 +175,10 @@ fn build_router(state: AppState, origins: Vec<HeaderValue>) -> Router {
                 .delete(resources::archive_account),
         )
         .route(
+            "/api/v1/journal/accounts/{id}/permanent",
+            axum::routing::delete(resources::permanently_delete_account),
+        )
+        .route(
             "/api/v1/journal/accounts/{id}/trading-link",
             axum::routing::put(resources::link_trading_account),
         )
