@@ -140,7 +140,7 @@ fn build_router(state: AppState, origins: Vec<HeaderValue>) -> Router {
             "/api/v1/trading/accounts",
             get(dashboard::accounts).post(dashboard::create_paper_account),
         )
-        .route("/api/v1/trading/accounts/{id}", get(dashboard::account))
+        .route("/api/v1/trading/accounts/{id}", get(dashboard::account).put(dashboard::update_paper_account))
         .route("/api/v1/trading/accounts/{id}/decommission", axum::routing::delete(dashboard::decommission_account))
         .route("/api/v1/trading/portfolio", get(dashboard::portfolio))
         .route("/api/v1/trading/strategies", get(dashboard::strategies))

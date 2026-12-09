@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { GradientAccountCard } from "@/components/data-display/GradientAccountCard";
 import { MetricCard } from "@/components/data-display/MetricCard";
-import { Archive, ChevronDown, Trash2 } from "lucide-react";
+import { Archive, ChevronDown, Pencil, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { formatPct } from "@/lib/format";
 import { formatPerformanceValue, usePerformanceDisplay } from "@/features/performance/PerformanceDisplayProvider";
@@ -18,6 +18,11 @@ export default function AccountsPage() {
   const { mode: performanceMode } = usePerformanceDisplay();
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editCapital, setEditCapital] = useState("");
+  const [editEquity, setEditEquity] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
   const [accountName, setAccountName] = useState("My Paper Account");
   const [initialCapital, setInitialCapital] = useState("10000");
   const [initialEquity, setInitialEquity] = useState("10000");
@@ -38,6 +43,25 @@ export default function AccountsPage() {
   });
 
   const featuredAccount = data.find((account)=>account.id===selectedExecutionAccountId) ?? data[0];
+  const editMutation = useMutation({
+    mutationFn: (input: {id:string;name:string;capital:string;equity:string}) => apiRequest(`/api/v1/trading/accounts/${encodeURIComponent(input.id)}`, { method:"PUT", body:JSON.stringify({name:input.name,capital:input.capital,equity:input.equity}) }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({queryKey:["accounts"]});
+      await queryClient.invalidateQueries({queryKey:["portfolio"]});
+      await queryClient.invalidateQueries({queryKey:["risk","overview"]});
+      setEditOpen(false);
+      setEditError(null);
+    },
+    onError: (error) => setEditError(error instanceof Error ? error.message : "Account update failed.")
+  });
+  const openAccountEditor = () => {
+    if (!featuredAccount || featuredAccount.environment !== "PAPER" || featuredAccount.type !== "Simulated") return;
+    setEditName(featuredAccount.name);
+    setEditCapital(String(featuredAccount.startingCapital ?? featuredAccount.balance));
+    setEditEquity(String(featuredAccount.equity));
+    setEditError(null);
+    setEditOpen(true);
+  };
   const decommissionMutation = useMutation({
     mutationFn: (input: {id:string;confirmationName:string;reason:string}) => apiRequest<void>(`/api/v1/trading/accounts/${encodeURIComponent(input.id)}/decommission`, { method:'DELETE', body:JSON.stringify({confirmation_name:input.confirmationName,reason:input.reason}) }),
     onSuccess: async () => { await queryClient.invalidateQueries({queryKey:['accounts']}); await queryClient.invalidateQueries({queryKey:['portfolio']}); await queryClient.invalidateQueries({queryKey:['positions']}); await queryClient.invalidateQueries({queryKey:['orders']}); setSelectedExecutionAccountId(''); }
@@ -64,7 +88,7 @@ export default function AccountsPage() {
             <div className="account-featured-meta">{featuredAccount.type} · {featuredAccount.venueName} · {featuredAccount.status}</div>
             <div className="account-featured-equity-label">Account equity</div>
             <div className="account-featured-equity">{formatPerformanceValue(featuredAccount.equity,"USD",performanceMode)}</div>
-            <div className="account-featured-footer"><span>Account balance <strong>{formatPerformanceValue(featuredAccount.balance,"USD",performanceMode)}</strong></span><span>Available capital <strong>{formatPerformanceValue(featuredAccount.availableCapital,"USD",performanceMode)}</strong></span></div>
+            <div className="account-featured-footer"><span>Account capital <strong>{formatPerformanceValue(featuredAccount.startingCapital ?? featuredAccount.balance,"USD",performanceMode)}</strong></span><span>Account balance <strong>{formatPerformanceValue(featuredAccount.balance,"USD",performanceMode)}</strong></span><span>Available capital <strong>{formatPerformanceValue(featuredAccount.availableCapital,"USD",performanceMode)}</strong></span></div>
           </GradientAccountCard>
           <div className="account-featured-metrics">
             <MetricCard label="DAILY P&L" value={formatPerformanceValue(featuredAccount.dailyPnl,"USD",performanceMode)} tone={Number(featuredAccount.dailyPnl) >= 0 ? "positive" : "negative"} sub="Reported account value" help="The account’s profit or loss for the current day, based on the value reported by the connected account." />
@@ -75,7 +99,7 @@ export default function AccountsPage() {
         </section>
       ) : null}
       <section className="panel accounts-picker-panel" aria-label="Execution account selector">
-        <div className="accounts-picker-heading"><div><span className="metric-label">EXECUTION ACCOUNTS</span><p className="metric-sub">Choose an account to view its snapshot above.</p></div><div className="accounts-execution-actions"><label className="accounts-select-wrap"><span className="sr-only">Select execution account</span><select className="input accounts-select" value={featuredAccount?.id ?? ""} disabled={!data.length} onChange={(event)=>setSelectedExecutionAccountId(event.target.value)}><option value="" disabled>Select an account</option>{data.map((account)=><option key={account.id} value={account.id}>{account.name} · {account.venueName}</option>)}</select><ChevronDown size={15} aria-hidden="true"/></label><button type="button" className="icon-button danger-icon-button" title="Remove selected trading account" aria-label="Remove selected trading account" disabled={!featuredAccount || decommissionMutation.isPending} onClick={confirmExecutionAccountRemoval}><Trash2 size={16}/></button></div></div>
+        <div className="accounts-picker-heading"><div><span className="metric-label">EXECUTION ACCOUNTS</span><p className="metric-sub">Choose an account to view its snapshot above.</p></div><div className="accounts-execution-actions"><label className="accounts-select-wrap"><span className="sr-only">Select execution account</span><select className="input accounts-select" value={featuredAccount?.id ?? ""} disabled={!data.length} onChange={(event)=>setSelectedExecutionAccountId(event.target.value)}><option value="" disabled>Select an account</option>{data.map((account)=><option key={account.id} value={account.id}>{account.name} · {account.venueName}</option>)}</select><ChevronDown size={15} aria-hidden="true"/></label><button type="button" className="icon-button" title="Edit selected Paper Account" aria-label="Edit selected Paper Account" disabled={!featuredAccount || featuredAccount.environment !== "PAPER" || featuredAccount.type !== "Simulated"} onClick={openAccountEditor}><Pencil size={16}/></button><button type="button" className="icon-button danger-icon-button" title="Remove selected trading account" aria-label="Remove selected trading account" disabled={!featuredAccount || decommissionMutation.isPending} onClick={confirmExecutionAccountRemoval}><Trash2 size={16}/></button></div></div>
         {decommissionMutation.isError ? <p className="error" role="alert">{(decommissionMutation.error as Error).message}</p> : null}
         {decommissionMutation.isSuccess ? <p className="metric-sub" role="status">Trading account removed from this workspace. Historical records have been preserved.</p> : null}
         {isLoading ? <div className="loading">Loading trading accounts…</div> : isError ? <div className="error" role="alert">{(error as Error).message ?? "Failed to load trading accounts."}</div> : data.length===0 ? <p className="metric-sub">No execution accounts are available in this workspace yet. You can create a Paper Account, or ask your organization owner to check whether an existing account has been assigned to this workspace.</p> : <div className="accounts-picker-meta"><span>{data.length} account{data.length===1?"":"s"} available</span><span>{featuredAccount?.environment ?? "—"} environment</span><span>{featuredAccount?.status ?? "—"}</span></div>}
@@ -105,6 +129,30 @@ export default function AccountsPage() {
         {archiveMutation.isSuccess ? <p className="metric-sub" role="status">Journal account archived. Its historical records remain preserved.</p> : null}
         {permanentDeleteMutation.isSuccess ? <p className="metric-sub" role="status">Empty Journal account permanently deleted.</p> : null}
       </section>
+
+      {editOpen && featuredAccount ? (
+        <>
+          <button type="button" className="drawer-backdrop" aria-label="Close account editor" onClick={() => setEditOpen(false)} />
+          <aside className="drawer" role="dialog" aria-modal="true" aria-label="Edit paper account">
+            <h2 style={{ marginTop: 0, fontSize: 16, fontWeight: 500 }}>Edit Paper Account</h2>
+            <p className="metric-sub">Update account capital after a top-up, or correct the current equity. This is for manually managed Paper Accounts only.</p>
+            <form onSubmit={(event) => { event.preventDefault(); editMutation.mutate({id:featuredAccount.id,name:editName.trim(),capital:editCapital,equity:editEquity}); }}>
+              <label className="metric-label" htmlFor="edit-paper-account-name">Account name</label>
+              <input id="edit-paper-account-name" className="input" style={{ width:"100%",padding:8,marginBottom:10 }} value={editName} maxLength={80} onChange={(event)=>setEditName(event.target.value)} required />
+              <label className="metric-label" htmlFor="edit-paper-account-capital">Account capital / balance</label>
+              <input id="edit-paper-account-capital" className="input num" style={{ width:"100%",padding:8,marginBottom:10 }} type="number" min="0.01" step="0.01" value={editCapital} onChange={(event)=>setEditCapital(event.target.value)} required />
+              <label className="metric-label" htmlFor="edit-paper-account-equity">Current equity</label>
+              <input id="edit-paper-account-equity" className="input num" style={{ width:"100%",padding:8,marginBottom:6 }} type="number" min="0.01" step="0.01" value={editEquity} onChange={(event)=>setEditEquity(event.target.value)} required />
+              <small className="metric-sub">Capital updates the account&apos;s recorded balance and capital base. Equity is updated independently. Peak equity will not be reduced by an edit.</small>
+              {editError ? <div className="error" role="alert">{editError}</div> : null}
+              <div style={{display:"flex",gap:8,marginTop:16}}>
+                <button className="btn primary" type="submit" disabled={editMutation.isPending}>{editMutation.isPending ? "Saving…" : "Save changes"}</button>
+                <button className="btn" type="button" disabled={editMutation.isPending} onClick={()=>setEditOpen(false)}>Cancel</button>
+              </div>
+            </form>
+          </aside>
+        </>
+      ) : null}
       {createOpen ? (
         <>
           <button type="button" className="drawer-backdrop" aria-label="Close account creation" onClick={() => setCreateOpen(false)} />
