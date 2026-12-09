@@ -104,3 +104,34 @@ class CTraderTokenClient:
     async def aclose(self) -> None:
         if self._owns_client:
             await self._http.aclose()
+
+
+class OAuthTokenManager:
+    """In-memory token lifecycle coordinator; inject a secure store at the host boundary.
+
+    The manager never writes tokens to disk or logs them. The caller is responsible
+    for storing the current TokenSet in an encrypted secret store between processes.
+    """
+    def __init__(self, token_client: CTraderTokenClient, tokens: TokenSet, clock=None,
+                 refresh_skew_seconds: int = 300):
+        import time
+        self._client = token_client
+        self._tokens = tokens
+        self._clock = clock or time.time
+        self._refresh_skew = max(30, int(refresh_skew_seconds))
+        self._expires_at = self._clock() + tokens.expires_in
+
+    @property
+    def access_token(self) -> str:
+        return self._tokens.access_token
+
+    @property
+    def current_tokens(self) -> TokenSet:
+        return self._tokens
+
+    async def refresh_if_needed(self, force: bool = False) -> TokenSet:
+        if force or self._clock() >= self._expires_at - self._refresh_skew:
+            rotated = await self._client.refresh(self._tokens.refresh_token)
+            self._tokens = rotated
+            self._expires_at = self._clock() + rotated.expires_in
+        return self._tokens
