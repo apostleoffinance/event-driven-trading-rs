@@ -1,0 +1,20 @@
+from types import SimpleNamespace
+import pytest
+from ctrader_adapter.account import account_snapshot, symbol_metadata
+
+
+def test_account_snapshot_preserves_decimal_balance_and_source_scale():
+    trader = SimpleNamespace(ctidTraderAccountId=123, balance=1234567, moneyDigits=3,
+                             depositAssetId=1, balanceVersion=9, accountType=0)
+    result = account_snapshot(trader)
+    assert result["balance"] == "1234.567"
+    assert result["account_id"] == "123"
+    assert result["money_digits"] == 3
+    assert "equity" not in result
+
+
+def test_symbol_metadata_requires_valid_identity():
+    symbol = SimpleNamespace(symbolId=10, symbolName="EURUSD", digits=5, pipPosition=4)
+    assert symbol_metadata(symbol)["name"] == "EURUSD"
+    with pytest.raises(ValueError):
+        symbol_metadata(SimpleNamespace(symbolId=0, symbolName="", digits=20, pipPosition=0))
