@@ -13,4 +13,5 @@ pub mod mt5_latest;
 pub mod provider;
 pub mod providers;
 pub mod service;
+pub mod stream;
 pub mod validation;
