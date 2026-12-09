@@ -136,7 +136,7 @@ export default function AccountsPage() {
               <input id="paper-account-capital" className="input num" style={{ width: "100%", padding: 8, border: "1px solid var(--border)", background: "var(--panel)", borderRadius: 6, marginBottom: 8 }} type="number" min="0.01" step="0.01" value={initialCapital} onChange={(e) => { const value=e.target.value; setInitialCapital(value); if(initialEquity===initialCapital)setInitialEquity(value); }} required />
               <label className="metric-label" htmlFor="paper-account-equity" style={{ marginTop: 12 }}>Current equity (account currency)</label>
               <input id="paper-account-equity" className="input num" style={{ width: "100%", padding: 8, border: "1px solid var(--border)", background: "var(--panel)", borderRadius: 6, marginBottom: 4 }} type="number" min="0.01" step="0.01" value={initialEquity} onChange={(e) => setInitialEquity(e.target.value)} required />
-              <small className="metric-sub">Set this to the account's current equity. It defaults to starting capital for a new account.</small>
+              <small className="metric-sub">Set this to the account&apos;s current equity. It defaults to starting capital for a new account.</small>
               {createError ? <div className="error" role="alert">{createError}</div> : null}
               <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
                 <button className="btn primary" type="submit" disabled={creating}>{creating ? "Creating…" : "Create account"}</button>
