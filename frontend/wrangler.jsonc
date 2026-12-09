@@ -16,5 +16,12 @@
   },
   "observability": {
     "enabled": true
+  },
+  "keep_vars": true,
+  "vars": {
+    "API_GATEWAY_ORIGIN": "https://edgenest-api.onrender.com",
+    "IDENTITY_API_ORIGIN": "https://edgenest-api.onrender.com",
+    "JOURNAL_API_ORIGIN": "https://edgenest-api.onrender.com",
+    "MARKET_DATA_API_ORIGIN": "https://edgenest-api.onrender.com"
   }
 }
