@@ -94,10 +94,22 @@ class DemoReadOnlySession:
                 request.accessToken = self._token
                 self._client.send(request).addErrback(self._failed)
             elif payload_type == ProtoOAGetAccountListByAccessTokenRes().payloadType:
-                ids = {int(account.ctidTraderAccountId) for account in payload.ctidTraderAccount}
-                if self.account_id not in ids:
+                selected = next(
+                    (account for account in payload.ctidTraderAccount
+                     if int(account.ctidTraderAccountId) == self.account_id),
+                    None,
+                )
+                if selected is None:
                     self.stop()
                     self._on_message({"type": "connector.error", "code": "account_not_authorised"})
+                    return
+                if hasattr(selected, "HasField") and not selected.HasField("isLive"):
+                    self.stop()
+                    self._on_message({"type": "connector.error", "code": "account_environment_unverified"})
+                    return
+                if bool(selected.isLive):
+                    self.stop()
+                    self._on_message({"type": "connector.error", "code": "live_account_rejected"})
                     return
                 request = ProtoOAAccountAuthReq()
                 request.ctidTraderAccountId = self.account_id
