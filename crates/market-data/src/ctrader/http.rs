@@ -20,7 +20,8 @@ async fn ingest(State(s):State<HttpState>,headers:HeaderMap,Json(event):Json<CTr
 }
 async fn health(State(s):State<HttpState>)->Json<super::FeedHealth>{Json(s.data.health(chrono::Utc::now().timestamp_millis()).await)}
 #[derive(Deserialize)] struct QuoteQuery{account_id:String,instrument:String}
-async fn quote(State(s):State<HttpState>,Query(q):Query<QuoteQuery>)->Result<Json<super::QuoteSnapshot>,StatusCode>{
+async fn quote(State(s):State<HttpState>,headers:HeaderMap,Query(q):Query<QuoteQuery>)->Result<Json<super::QuoteSnapshot>,StatusCode>{
+ if !authorized(&headers,&s.token){return Err(StatusCode::UNAUTHORIZED)}
  s.data.quote(&q.account_id,&q.instrument).await.map(Json).ok_or(StatusCode::NOT_FOUND)
 }
 pub fn router(data:CTraderMarketData,ingest_token:String)->Router{
