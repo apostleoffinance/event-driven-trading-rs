@@ -243,14 +243,12 @@ pub async fn permanently_delete_account(
     if trade_count > 0 {
         return err(StatusCode::CONFLICT, "account_has_history", "This Journal account contains trade history. Archive it to preserve those records; permanent deletion is only available for empty accounts.");
     }
-    if !archived {
-        return err(StatusCode::CONFLICT, "account_must_be_archived", "Archive the Journal account first, then confirm permanent deletion.");
-    }
+    let _ = archived; // Empty accounts may be permanently deleted directly after explicit confirmation.
     if sqlx::query("INSERT INTO journal_account_lifecycle_events(owner_id,account_id,account_name,event_type,reason) VALUES($1,$2,$3,'PERMANENTLY_DELETED',$4)")
         .bind(&claims.sub).bind(&id).bind(&name).bind(input.reason.trim()).execute(&mut *tx).await.is_err() {
         return internal();
     }
-    match sqlx::query("DELETE FROM journal_accounts WHERE owner_id=$1 AND id=$2 AND archived=TRUE")
+    match sqlx::query("DELETE FROM journal_accounts WHERE owner_id=$1 AND id=$2")
         .bind(&claims.sub).bind(&id).execute(&mut *tx).await {
         Ok(result) if result.rows_affected() == 1 => {}
         Ok(_) => return not_found(),
