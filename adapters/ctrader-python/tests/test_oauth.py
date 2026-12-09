@@ -41,3 +41,24 @@ async def test_oauth_errors_do_not_leak_response_body():
         await client.refresh("refresh")
     assert "SECRET" not in str(exc.value)
     await http.aclose()
+
+
+@pytest.mark.asyncio
+async def test_token_manager_rotates_refresh_token_when_near_expiry():
+    from ctrader_adapter.oauth import OAuthTokenManager
+    class FakeClient:
+        calls = 0
+        async def refresh(self, token):
+            self.calls += 1
+            assert token == "refresh-1"
+            return TokenSet("access-2", "refresh-2", 7200)
+    now = [1000.0]
+    client = FakeClient()
+    manager = OAuthTokenManager(client, TokenSet("access-1", "refresh-1", 3600),
+                                clock=lambda: now[0], refresh_skew_seconds=300)
+    assert (await manager.refresh_if_needed()).access_token == "access-1"
+    now[0] = 3400.0
+    rotated = await manager.refresh_if_needed()
+    assert rotated.access_token == "access-2"
+    assert rotated.refresh_token == "refresh-2"
+    assert client.calls == 1
