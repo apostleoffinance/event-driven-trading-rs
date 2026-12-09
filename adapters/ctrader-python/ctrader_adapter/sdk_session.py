@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 from typing import Callable
 
-from .account import account_snapshot, symbol_metadata
+from .account import account_snapshot, symbol_metadata, validate_demo_account
 from .config import ConnectorConfig, ConfigurationError
 from .events import event_envelope
 from .market_data import spot_to_quote, trendbar_to_candle
@@ -103,13 +103,12 @@ class DemoReadOnlySession:
                     self.stop()
                     self._on_message({"type": "connector.error", "code": "account_not_authorised"})
                     return
-                if hasattr(selected, "HasField") and not selected.HasField("isLive"):
+                try:
+                    validate_demo_account(selected, self.account_id)
+                except ValueError as exc:
                     self.stop()
-                    self._on_message({"type": "connector.error", "code": "account_environment_unverified"})
-                    return
-                if bool(selected.isLive):
-                    self.stop()
-                    self._on_message({"type": "connector.error", "code": "live_account_rejected"})
+                    code = "live_account_rejected" if "live" in str(exc) else "account_environment_unverified"
+                    self._on_message({"type": "connector.error", "code": code})
                     return
                 request = ProtoOAAccountAuthReq()
                 request.ctidTraderAccountId = self.account_id
