@@ -59,6 +59,7 @@ export function DashboardWorkspace({
   const { mode: performanceMode } = usePerformanceDisplay();
   const [authenticated, setAuthenticated] = useState(false);
   const [selectedAccount, setSelectedAccount] = useState("all");
+  const [selectedPortfolioAccount, setSelectedPortfolioAccount] = useState("all");
   const [period, setPeriod] = useState<Period>("30d");
   const [visible, setVisible] = useState<WidgetKey[]>(DEFAULT_VISIBLE);
   const [customizing, setCustomizing] = useState(false);
@@ -186,6 +187,8 @@ export function DashboardWorkspace({
   };
   const deleteLayout = () => { if (!selectedLayout) return; persistLayouts(layouts.filter(x => x.id !== selectedLayout)); setSelectedLayout(""); setLayoutMessage("Layout deleted."); };
   const executionConnected = executionAccounts.length > 0;
+  const selectedExecutionAccount = selectedPortfolioAccount === "all" ? null : executionAccounts.find(account => account.id === selectedPortfolioAccount) ?? null;
+  const displayedPortfolioEquity = selectedExecutionAccount?.equity ?? (selectedPortfolioAccount === "all" ? portfolio?.totalEquity ?? null : null);
   const dailyUtil = risk?.dailyLossLimitPct && risk.dailyLossLimitPct > 0 ? Math.min(100, Math.max(0, risk.dailyLossPct / risk.dailyLossLimitPct * 100)) : null;
   const drawdownUtil = risk?.maxDrawdownLimitPct && risk.maxDrawdownLimitPct > 0 ? Math.min(100, Math.max(0, risk.maxDrawdownPct / risk.maxDrawdownLimitPct * 100)) : null;
 
@@ -195,7 +198,8 @@ export function DashboardWorkspace({
     <header className="dashboard-heading">
       <div><div className="dashboard-eyebrow">COMMAND CENTRE</div><h1>Trading command centre</h1><p>A unified view of performance, exposure and trading activity.</p></div>
       <div className="dashboard-toolbar">
-        <label className="dashboard-filter"><span>Account</span><select value={selectedAccount} onChange={e=>{setSelectedAccount(e.target.value);setSelectedLayout("");}}><option value="all">All Accounts</option>{journalAccounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+        <label className="dashboard-filter"><span>Journal account</span><select value={selectedAccount} onChange={e=>{setSelectedAccount(e.target.value);setSelectedLayout("");}}><option value="all">All Accounts</option>{journalAccounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+        <label className="dashboard-filter"><span>Portfolio</span><select aria-label="Portfolio account" value={selectedPortfolioAccount} onChange={e=>setSelectedPortfolioAccount(e.target.value)}><option value="all">All Accounts</option>{executionAccounts.map(account=><option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
         <label className="dashboard-filter"><span>Period</span><select value={period} onChange={e=>{setPeriod(e.target.value as Period);setSelectedLayout("");}}><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option><option value="ytd">Year to date</option><option value="all">All time</option></select></label>
         <button className="btn" type="button" onClick={()=>setCustomizing(v=>!v)} aria-expanded={customizing}>{customizing ? "Done customizing" : "Customize"}</button>
       </div>
@@ -235,7 +239,8 @@ export function DashboardWorkspace({
     </section> : <section className="panel dashboard-alert" role="alert"><strong>Workspace access needs attention</strong><p>{error}</p><button className="btn" type="button" onClick={()=>onRetry ? onRetry() : window.location.reload()}>Refresh workspace access</button></section> : null}
     {accountsQuery.error ? <section className="panel dashboard-alert" role="alert"><strong>Journal accounts could not be loaded.</strong><button className="btn" onClick={()=>void accountsQuery.refetch()}>Retry</button></section> : null}
 
-    <section className="dashboard-kpis" aria-label="Journal performance summary">
+    <section className="dashboard-kpis" aria-label="Portfolio and Journal performance summary">
+      <article className="panel dashboard-kpi"><span>PORTFOLIO EQUITY</span><strong>{displayedPortfolioEquity == null ? "—" : showMoney(displayedPortfolioEquity)}</strong><small>{selectedExecutionAccount ? selectedExecutionAccount.name + " · broker-reported equity" : executionConnected ? "Combined equity across connected accounts" : "Connect execution accounts to view equity"}</small></article>
       <article className="panel dashboard-kpi"><span>JOURNAL NET P&amp;L</span><strong className={totals.netProfit == null ? "" : totals.netProfit >= 0 ? "pos" : "neg"}>{totals.netProfit == null ? (currencies.length > 1 ? "Mixed currencies" : "—") : showMoney(totals.netProfit, commonCurrency || "USD")}</strong><small>{commonCurrency ? commonCurrency + " · realized" : "Select one currency to view monetary totals"}</small></article>
       <article className="panel dashboard-kpi"><span>CLOSED TRADES</span><strong>{totals.complete ? totals.trades.toLocaleString() : "—"}</strong><small>{totals.complete ? `${totals.wins} wins · ${totals.losses} losses · ${totals.breakeven} breakeven` : "Waiting for all selected account data"}</small></article>
       <article className="panel dashboard-kpi"><span>WIN RATE</span><strong>{totals.winRate == null ? "—" : totals.winRate.toFixed(1) + "%"}</strong><small>{totals.trades ? "Across selected Journal accounts" : "No closed trades in this period"}</small></article>
@@ -272,10 +277,10 @@ export function DashboardWorkspace({
     {isVisible("execution") ? <section className="panel dashboard-panel dashboard-accounts">
       <div className="dashboard-panel-heading"><div><h2>Broker portfolio</h2><p>Broker-reported capital and exposure, kept separate from Journal performance.</p></div><Link href="/accounts" className="dashboard-text-link">Manage connections ↗</Link></div>
       {executionConnected ? portfolio ? <div className="dashboard-execution-totals">
-        <div><small>Portfolio equity</small><strong>{showMoney(portfolio.totalEquity)}</strong></div>
-        <div><small>Available capital</small><strong>{showMoney(portfolio.availableCapital)}</strong></div>
-        <div><small>Daily P&amp;L</small><strong className={finite(portfolio.dailyPnl)>=0?"pos":"neg"}>{showMoney(portfolio.dailyPnl)}</strong></div>
-        <div><small>Gross exposure</small><strong>{showMoney(portfolio.grossExposure)}</strong></div>
+        <div><small>{selectedExecutionAccount ? "Account equity" : "Portfolio equity"}</small><strong>{displayedPortfolioEquity == null ? "—" : showMoney(displayedPortfolioEquity)}</strong></div>
+        <div><small>{selectedExecutionAccount ? "Account balance" : "Available capital"}</small><strong>{showMoney(selectedExecutionAccount?.balance ?? portfolio.availableCapital)}</strong></div>
+        <div><small>Daily P&amp;L</small><strong className={finite(selectedExecutionAccount?.dailyPnl ?? portfolio.dailyPnl)>=0?"pos":"neg"}>{showMoney(selectedExecutionAccount?.dailyPnl ?? portfolio.dailyPnl)}</strong></div>
+        <div><small>{selectedExecutionAccount ? "Unrealized P&amp;L" : "Gross exposure"}</small><strong>{showMoney(selectedExecutionAccount?.unrealizedPnl ?? portfolio.grossExposure)}</strong></div>
       </div> : <p className="muted">Broker portfolio values are currently unavailable.</p> : <div className="dashboard-empty-inline"><span>No execution account is connected. Your Journal analytics remain available independently.</span><Link href="/accounts" className="btn primary">Connect an account</Link></div>}
     </section> : null}
 

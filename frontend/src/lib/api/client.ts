@@ -10,6 +10,7 @@ export class ApiError extends Error {
 
 const ACTIVE_ORGANIZATION_KEY = "edgenest.organization.active.v1";
 const ACTIVE_WORKSPACE_KEY = "edgenest.workspace.active.v1";
+const workspaceStorageKeyFor = (organizationId: string) => `${ACTIVE_WORKSPACE_KEY}:${organizationId}`;
 
 
 function readCsrfCookie(): string | null {
@@ -36,12 +37,13 @@ async function csrfToken(): Promise<string> {
 
 async function resolveOrganizationId(): Promise<string> {
   if (typeof window === "undefined") throw new ApiError("Choose an organization before loading trading data.", 409, "organization_required");
-  const stored = window.sessionStorage.getItem(ACTIVE_ORGANIZATION_KEY);
+  const stored = window.localStorage.getItem(ACTIVE_ORGANIZATION_KEY) ?? window.sessionStorage.getItem(ACTIVE_ORGANIZATION_KEY);
   if (stored) return stored;
 
   const response = await apiRequest<{ data?: Array<{ id: string; status: string }> }>("/api/v1/organizations");
   const available = (response.data ?? []).filter(org => org.status === "ACTIVE");
   if (available.length === 1) {
+    window.localStorage.setItem(ACTIVE_ORGANIZATION_KEY, available[0].id);
     window.sessionStorage.setItem(ACTIVE_ORGANIZATION_KEY, available[0].id);
     return available[0].id;
   }
@@ -53,7 +55,8 @@ async function resolveOrganizationId(): Promise<string> {
 
 async function resolveWorkspaceId(organizationId: string): Promise<string> {
   if (typeof window === "undefined") throw new ApiError("Choose a workspace before loading trading data.", 409, "workspace_required");
-  const stored = window.sessionStorage.getItem(ACTIVE_WORKSPACE_KEY);
+  const scopedKey = workspaceStorageKeyFor(organizationId);
+  const stored = window.localStorage.getItem(scopedKey);
   if (stored) return stored;
 
   const response = await apiRequest<{ data?: Array<{ id: string; status: string }> }>(
@@ -62,6 +65,7 @@ async function resolveWorkspaceId(organizationId: string): Promise<string> {
   );
   const available = (response.data ?? []).filter(workspace => workspace.status === "ACTIVE");
   if (available.length === 1) {
+    window.localStorage.setItem(scopedKey, available[0].id);
     window.sessionStorage.setItem(ACTIVE_WORKSPACE_KEY, available[0].id);
     return available[0].id;
   }

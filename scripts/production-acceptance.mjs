@@ -569,7 +569,7 @@ try {
         user: { id: "owner-1", email: "m5-owner@example.test", display_name: "M5 Owner" },
       }));
       sessionStorage.setItem("edgenest.organization.active.v1", "org-1");
-      sessionStorage.setItem("edgenest.workspace.active.v1", "workspace-a");
+      localStorage.setItem("edgenest.workspace.active.v1:org-1", "workspace-a");
     });
     await page.route("**/api/bff/session", route => route.fulfill({
       status: 200, contentType: "application/json",
@@ -625,10 +625,13 @@ try {
     await page.getByText("Research", { exact: true }).waitFor();
     await page.locator(".workspace-list").getByText("Execution", { exact: true }).waitFor();
     await page.getByLabel("Active workspace").selectOption("workspace-b");
-    await page.waitForFunction(() => sessionStorage.getItem("edgenest.workspace.active.v1") === "workspace-b");
+    await page.waitForFunction(() => localStorage.getItem("edgenest.workspace.active.v1:org-1") === "workspace-b");
     await page.waitForFunction(() => document.querySelector('select[aria-label="Active workspace"]')?.value === "workspace-b");
     await Promise.race([workspaceEventObserved, sleep(10_000).then(() => { throw new Error("Workspace-scoped event request did not use the newly selected workspace."); })]);
     assert.equal(await page.getByLabel("Active workspace").inputValue(), "workspace-b", "Workspace selector did not retain the newly selected workspace.");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByLabel("Active workspace").waitFor();
+    await page.waitForFunction(() => document.querySelector('select[aria-label="Active workspace"]')?.value === "workspace-b", null, { timeout: 15_000 });
     await page.screenshot({ path: `${artifactDir}/m5-workspace-settings.png`, fullPage: true });
     console.log(`PASS M5 organization membership + workspace switching; event workspace headers observed: ${JSON.stringify(eventWorkspaceHeaders)}`);
     await context.close();
