@@ -166,7 +166,8 @@ class DemoReadOnlySession:
                     name = str(symbol.symbolName).strip()
                     self._symbol_names[symbol_id] = name
                     symbols.append({"symbol_id": str(symbol_id), "name": name})
-                    self.request_symbol_metadata(symbol_id)
+                    if name.upper() in {"EURUSD", "GBPUSD", "XAUUSD"}:
+                        self.request_symbol_metadata(symbol_id)
                 self._on_message({
                     "type": "instrument.catalog",
                     "provider": "ctrader",
@@ -184,7 +185,7 @@ class DemoReadOnlySession:
                         self.subscribe_quotes(symbol_id)
                         self.subscribe_live_bars(symbol_id, "M1")
                         end_ms = int(time.time() * 1000)
-                        self.request_historical_bars(symbol_id, "M1", end_ms - 7 * 86_400_000, end_ms)
+                        self.request_historical_bars(symbol_id, "M1", end_ms - 3 * 86_400_000, end_ms)
                     self._on_message(event_envelope(
                         "instrument.snapshot", self.account_id, name,
                         int(time.time() * 1000), metadata,
