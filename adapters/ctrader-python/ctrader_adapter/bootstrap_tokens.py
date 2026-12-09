@@ -6,7 +6,7 @@ from .config import ConnectorConfig
 from .oauth import CTraderTokenClient,OAuthState,authorization_url
 from .token_store import EncryptedTokenStore
 
-async def bootstrap():
+async def _bootstrap_async():
  config=ConnectorConfig.from_env()
  secret=os.environ["CTRADER_CLIENT_SECRET"]
  store=EncryptedTokenStore(os.environ.get("CTRADER_TOKEN_FILE","/var/lib/edgenest/ctrader/tokens.enc"),os.environ["CTRADER_TOKEN_KEY"])
@@ -22,4 +22,7 @@ async def bootstrap():
   print("Encrypted cTrader demo tokens stored successfully.")
  finally:await client.aclose()
 
-if __name__=="__main__":asyncio.run(bootstrap())
+def bootstrap()->None:
+ asyncio.run(_bootstrap_async())
+
+if __name__=="__main__":bootstrap()
