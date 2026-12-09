@@ -1,6 +1,6 @@
 """Managed demo-only cTrader worker entry point."""
 from __future__ import annotations
-import asyncio, os, signal, time
+import asyncio, os, signal, time, threading
 from .config import ConnectorConfig
 from .event_transport import RustEventTransport
 from .oauth import CTraderTokenClient, OAuthTokenManager
@@ -21,6 +21,13 @@ def run()->None:
     transport=RustEventTransport(rust_url,ingest_token);transport.start()
     token_client=CTraderTokenClient(config.client_id,secret,config.redirect_uri)
     manager=OAuthTokenManager(token_client,tokens)
+    from twisted.internet import reactor
+    reactor_thread=threading.Thread(target=lambda: reactor.run(installSignalHandlers=False),name="ctrader-twisted-reactor",daemon=True)
+    reactor_thread.start()
+    for _ in range(100):
+        if reactor.running:break
+        time.sleep(0.05)
+    if not reactor.running:raise RuntimeError("Twisted reactor failed to start")
     stop=asyncio.Event()
     force_refresh=asyncio.Event()
     loop=asyncio.new_event_loop();asyncio.set_event_loop(loop)
@@ -61,7 +68,10 @@ def run()->None:
                 finally:
                     if session:session.stop();session=None
         finally:
-            transport.close();await token_client.aclose()
+            transport.close()
+            if reactor.running:reactor.callFromThread(reactor.stop)
+            reactor_thread.join(timeout=5)
+            await token_client.aclose()
     try:loop.run_until_complete(supervise())
     finally:loop.close()
 if __name__=="__main__":run()
