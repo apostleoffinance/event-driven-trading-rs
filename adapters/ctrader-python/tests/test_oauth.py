@@ -1,3 +1,4 @@
+import asyncio
 import httpx
 import pytest
 
@@ -61,4 +62,24 @@ async def test_token_manager_rotates_refresh_token_when_near_expiry():
     rotated = await manager.refresh_if_needed()
     assert rotated.access_token == "access-2"
     assert rotated.refresh_token == "refresh-2"
+    assert client.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_concurrent_forced_refresh_rotates_only_once():
+    from ctrader_adapter.oauth import OAuthTokenManager
+    class FakeClient:
+        calls = 0
+        async def refresh(self, token):
+            self.calls += 1
+            await asyncio.sleep(0)
+            return TokenSet("access-next", "refresh-next", 3600)
+    client = FakeClient()
+    manager = OAuthTokenManager(client, TokenSet("access-old", "refresh-old", 3600))
+    first, second = await asyncio.gather(
+        manager.refresh_if_needed(force=True),
+        manager.refresh_if_needed(force=True),
+    )
+    assert first.refresh_token == "refresh-next"
+    assert second.refresh_token == "refresh-next"
     assert client.calls == 1
