@@ -76,3 +76,5 @@ impl CandleProvider for CTraderProvider{
   Ok(s.candles.get(&(r.instrument.id.to_owned(),r.timeframe)).cloned().unwrap_or_default())
  }
 }
+
+pub mod http;
