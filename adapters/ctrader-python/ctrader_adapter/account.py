@@ -37,3 +37,13 @@ def symbol_metadata(symbol: Any, name: str | None = None) -> dict[str, Any]:
         raise ValueError("invalid cTrader symbol metadata")
     return {"symbol_id": str(symbol_id), "name": name, "digits": digits,
             "pip_position": int(getattr(symbol, "pipPosition", 0))}
+
+
+def validate_demo_account(account: Any, expected_account_id: int) -> None:
+    """Fail closed unless the OAuth-authorised account is positively identified as demo."""
+    if int(account.ctidTraderAccountId) != expected_account_id:
+        raise ValueError("cTrader account identity does not match the selected account")
+    if hasattr(account, "HasField") and not account.HasField("isLive"):
+        raise ValueError("cTrader account environment is not explicitly reported")
+    if bool(account.isLive):
+        raise ValueError("live cTrader accounts are not supported by this connector")
