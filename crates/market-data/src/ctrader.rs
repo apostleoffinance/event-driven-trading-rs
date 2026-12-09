@@ -20,7 +20,7 @@ struct QuotePayload { timestamp_ms:i64, #[serde(default)] bid:Option<String>, #[
 #[derive(Debug,Clone,serde::Serialize)]
 pub struct QuoteSnapshot { pub instrument:String, pub account_id:String, pub bid:Option<String>, pub ask:Option<String>, pub timestamp_ms:i64, pub received_at_ms:i64, pub environment:String }
 #[derive(Debug,Clone,serde::Serialize)]
-pub struct FeedHealth { pub provider:&'static str, pub state:&'static str, pub environment:&'static str, pub account_id:Option<String>, pub last_event_at_ms:Option<i64>, pub age_ms:Option<i64>, pub stale_after_ms:i64, pub detail:Option<String> }
+pub struct FeedHealth { pub provider:&'static str, pub state:&'static str, pub environment:&'static str, pub last_event_at_ms:Option<i64>, pub age_ms:Option<i64>, pub stale_after_ms:i64, pub detail:Option<String> }
 
 #[derive(Default)]
 struct State { candles:HashMap<(String,Timeframe),Vec<Candle>>, quotes:HashMap<(String,String),QuoteSnapshot>, last_event:Option<i64>, account_id:Option<String>, connected:bool, detail:Option<String> }
@@ -56,7 +56,7 @@ impl CTraderMarketData {
  pub async fn health(&self,now_ms:i64)->FeedHealth{
   let s=self.state.read().expect("cTrader state lock poisoned");let age=s.last_event.map(|t|(now_ms-t).max(0));let stale=self.stale_after.as_millis() as i64;
   let state=if !s.connected{"disconnected"}else if age.is_none_or(|a|a>stale){"stale"}else{"available"};
-  FeedHealth{provider:"ctrader",state,environment:"demo",account_id:s.account_id.clone(),last_event_at_ms:s.last_event,age_ms:age,stale_after_ms:stale,detail:s.detail.clone()}
+  FeedHealth{provider:"ctrader",state,environment:"demo",last_event_at_ms:s.last_event,age_ms:age,stale_after_ms:stale,detail:s.detail.clone()}
  }
  pub async fn quote(&self,account:&str,instrument:&str)->Option<QuoteSnapshot>{self.state.read().expect("cTrader state lock poisoned").quotes.get(&(account.to_owned(),instrument.to_owned())).cloned()}
 }
