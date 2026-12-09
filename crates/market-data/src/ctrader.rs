@@ -69,7 +69,7 @@ impl CandleProvider for CTraderProvider{
  fn classification(&self)->DataClass{DataClass::Demo}
  fn status(&self)->ProviderStatus{let s=self.data.state.read().expect("cTrader state lock poisoned");let Some(last)=s.last_event else{return ProviderStatus::Unavailable{reason:"waiting for first authenticated demo event".into()}};if !s.connected || chrono::Utc::now().timestamp_millis()-last>self.data.stale_after.as_millis() as i64{return ProviderStatus::Unavailable{reason:"cTrader demo feed is stale or disconnected".into()}}ProviderStatus::Available}
  fn supports(&self,i:&Instrument,tf:Timeframe)->Result<(),MarketDataError>{
-  if i.asset_class==crate::model::AssetClass::Forex || i.asset_class==crate::model::AssetClass::CryptoSpot {Ok(())}else{Err(MarketDataError::Unsupported{provider:ProviderId::CTrader,reason:"instrument class is not enabled for cTrader demo ingestion".into()})}
+  if i.asset_class==crate::model::AssetClass::Forex || i.asset_class==crate::model::AssetClass::CryptoSpot || i.asset_class==crate::model::AssetClass::Commodity {Ok(())}else{Err(MarketDataError::Unsupported{provider:ProviderId::CTrader,reason:"instrument class is not enabled for cTrader demo ingestion".into()})}
  }
  async fn fetch_candles(&self,r:&ProviderRequest)->Result<Vec<Candle>,MarketDataError>{
   let s=self.data.state.read().expect("cTrader state lock poisoned");
