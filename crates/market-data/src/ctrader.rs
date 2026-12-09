@@ -78,3 +78,42 @@ impl CandleProvider for CTraderProvider{
 }
 
 pub mod http;
+
+#[cfg(test)]
+mod tests {
+ use super::*;
+ fn envelope(kind:&str,payload:serde_json::Value)->CTraderEnvelope{
+  CTraderEnvelope{schema_version:1,event_id:"event-1".into(),event_type:kind.into(),provider:"ctrader".into(),environment:"demo".into(),account_id:"12345".into(),instrument:"EURUSD".into(),occurred_at_ms:1_800_000_000_000,read_only:true,payload}
+ }
+ #[tokio::test]
+ async fn accepts_demo_candle_and_serves_provider_history(){
+  let data=CTraderMarketData::new(Duration::from_secs(30));
+  let payload=serde_json::json!({"timestamp_ms":1_800_000_000_000i64,"open":"1.08000","high":"1.08100","low":"1.07900","close":"1.08050","timeframe":"M1"});
+  data.ingest(envelope("market.candle",payload),1_800_000_000_010).await.unwrap();
+  let health=data.health(1_800_000_000_020).await;
+  assert_eq!(health.state,"available");
+  let provider=CTraderProvider::new(data);
+  let instrument=crate::instruments::find("EURUSD").unwrap();
+  let req=ProviderRequest{instrument,timeframe:Timeframe::M1,from_ms:None,to_ms:None,limit:10,now_ms:1_800_000_000_020};
+  let rows=provider.fetch_candles(&req).await.unwrap();
+  assert_eq!(rows.len(),1);assert_eq!(rows[0].close,1.0805);
+ }
+ #[tokio::test]
+ async fn rejects_live_or_non_read_only_envelopes(){
+  let data=CTraderMarketData::new(Duration::from_secs(30));
+  let mut e=envelope("market.quote",serde_json::json!({"timestamp_ms":1_800_000_000_000,"bid":"1.0"}));
+  e.environment="live".into();
+  assert!(data.ingest(e,1_800_000_000_010).await.is_err());
+  let mut e=envelope("market.quote",serde_json::json!({"timestamp_ms":1_800_000_000_000,"bid":"1.0"}));
+  e.read_only=false;
+  assert!(data.ingest(e,1_800_000_000_010).await.is_err());
+ }
+ #[tokio::test]
+ async fn rejects_account_switch_and_crossed_quotes(){
+  let data=CTraderMarketData::new(Duration::from_secs(30));
+  data.ingest(envelope("market.quote",serde_json::json!({"timestamp_ms":1_800_000_000_000,"bid":"1.081","ask":"1.080"})),1_800_000_000_010).await.unwrap_err();
+  data.ingest(envelope("account.snapshot",serde_json::json!({})),1_800_000_000_010).await.unwrap();
+  let mut other=envelope("account.snapshot",serde_json::json!({}));other.account_id="999".into();
+  assert!(data.ingest(other,1_800_000_000_020).await.is_err());
+ }
+}
