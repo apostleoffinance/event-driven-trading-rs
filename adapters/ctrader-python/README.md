@@ -7,11 +7,11 @@ This isolated package implements the first cTrader Open API transport slice. It 
 - Fail-closed demo-only configuration.
 - OAuth authorisation URL using the **accounts** (view-only) scope, random state generation/constant-time state comparison, authorisation-code exchange and refresh-token rotation.
 - In-memory token lifecycle coordinator. The host must persist tokens in an encrypted secret store; this package deliberately does not write tokens to disk.
-- Official SDK demo connection, application authentication, authorised-account-list verification and selected-account authentication.
+- Official SDK demo connection, application authentication, authorised-account-list verification and selected-account authentication (including an explicit live-account rejection).
 - Read-only request helpers for account metadata, symbol listing, historical trendbars, spot quote subscription and live trendbar subscription.
 - Decimal-safe conversion for cTrader's 1e-5 scaled prices and relative OHLC trendbar values.
 - Read-only account balance and symbol metadata normalisers that preserve precision and refuse to infer missing money precision.
-- Versioned, demo-scoped read-only event envelope.
+- Versioned, demo-scoped read-only event envelope and normalised callbacks for account snapshots, symbol catalogues, quotes and historical candles.
 - Conservative per-connection request rate limiters (40 normal / 4 historical requests per second, below Spotware's documented maxima).
 - Deterministic tests for configuration, OAuth exchange/refresh, decimal conversion, quote validation, event envelopes and rate limiting.
 
@@ -56,8 +56,8 @@ The account scope is view-only. Do not request the `trading` scope for this conn
 
 - A real authenticated handshake requires the approved cTrader app's client ID/secret, configured redirect URI and a user-authorised demo account. These credentials must be injected by the operator; no secrets are committed.
 - The host application must own OAuth state/session storage and encrypted token persistence. The in-memory manager handles expiry/rotation but does not replace a durable secret store.
-- The SDK uses Twisted; run it in a dedicated worker process and bridge sanitised versioned events to Rust. Do not run its reactor inside a Next.js process or the Rust Tokio runtime.
-- Production-grade reconnect supervision and token-refresh orchestration across worker restarts remain host-runtime responsibilities and must be completed before a long-running deployment.
+- The SDK uses Twisted; run it in a dedicated worker process and bridge sanitised versioned events to Rust. Do not run its reactor inside a Next.js process or the Rust Tokio runtime. The session re-authenticates the app/account and restores recorded market subscriptions when the SDK reconnects.
+- Durable token storage, refreshing and injecting the rotated token via `update_access_token`, worker restart supervision and authenticated event transport into Rust remain host-runtime responsibilities and must be completed before a long-running deployment.
 - This adapter currently exposes the transport and normalisation building blocks; it is not yet registered as a Rust `CandleProvider` or exposed through the public market-data HTTP API.
 - Do not label data live until a demo session has been connected and the source, timestamp and freshness are verified end-to-end.
 
