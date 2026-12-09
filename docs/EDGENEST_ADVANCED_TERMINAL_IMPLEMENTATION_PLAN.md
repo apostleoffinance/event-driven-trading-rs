@@ -45,6 +45,19 @@ Important limitations already documented:
 - The cTrader Python package is a scaffold, not a working authenticated connection.
 - Current market-data frontend is a Market Data page, not yet a complete modular terminal workspace.
 
+## 2.1 Phase 0 audit findings
+
+The deeper frontend audit confirmed these implementation details:
+
+- `MarketChartDrawings` already supports selection, horizontal rays, vertical lines, trendlines, rectangles/zones, parallel channels, Fibonacci, long/short position drawings, undo/redo, styling, visibility/locking and drawing templates.
+- Drawings and drawing templates currently persist in browser `localStorage`, keyed by instrument/timeframe. This is useful for a local prototype but does not provide account-level cloud sync, multi-device restoration, conflict handling or workspace-level ownership.
+- `MarketAnalysisChart` currently owns symbol/timeframe/provider/volume/SMA state locally. It uses TanStack Query for provider, instrument and candle data.
+- `OrganizationProvider` already persists selected organization and workspace identifiers in browser storage and clears workspace selection when the organization changes. This is identity/context persistence, not a terminal-layout persistence API.
+- The current `/market-data` route is a Market Data page with a chart and provider registry, not yet a full terminal shell or module canvas.
+- Existing chart drawing templates are local browser templates; do not confuse them with cloud-saved terminal workspaces.
+
+**Implementation consequence:** Phase 3 must not stop at localStorage. Use local state for responsive interaction/drafts, but make the authenticated backend the durable source of truth for named layouts, module configuration and saved research. Keep localStorage as a carefully scoped cache/recovery mechanism only.
+
 ## 3. Product information architecture
 
 ### Main terminal shell
