@@ -25,7 +25,6 @@ export function EquityChart({ series }: { series: EquityPoint[] }) {
     const grid = readCssVar("--chart-grid", "#1e2530");
     const axis = readCssVar("--chart-axis", "#2a3340");
     const line = readCssVar("--chart-line", "#4b93ff");
-    const dd = readCssVar("--chart-dd", "#ef6b78");
     const area = readCssVar("--chart-area", "rgba(8,67,96,0.18)");
 
     const base = series.length ? moneyToNumber(series[0].equity) : 0;
@@ -55,7 +54,6 @@ export function EquityChart({ series }: { series: EquityPoint[] }) {
         axisLine: { lineStyle: { color: axis } },
       },
       yAxis: {
-        {
           type: "value",
           scale: true,
           axisLabel: { color: dim, fontSize: 12, formatter: (value:number) => mode==="percentage" ? (base>0?Number(value).toFixed(1)+"%":"—") : mode==="hidden"||mode==="r" ? "••••" : formatMoney(value) },
