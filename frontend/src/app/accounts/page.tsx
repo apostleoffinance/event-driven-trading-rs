@@ -143,7 +143,7 @@ export default function AccountsPage() {
               <input id="edit-paper-account-capital" className="input num" style={{ width:"100%",padding:8,marginBottom:10 }} type="number" min="0.01" step="0.01" value={editCapital} onChange={(event)=>setEditCapital(event.target.value)} required />
               <label className="metric-label" htmlFor="edit-paper-account-equity">Current equity</label>
               <input id="edit-paper-account-equity" className="input num" style={{ width:"100%",padding:8,marginBottom:6 }} type="number" min="0.01" step="0.01" value={editEquity} onChange={(event)=>setEditEquity(event.target.value)} required />
-              <small className="metric-sub">Capital updates the account's recorded balance and capital base. Equity is updated independently. Peak equity will not be reduced by an edit.</small>
+              <small className="metric-sub">Capital updates the account&apos;s recorded balance and capital base. Equity is updated independently. Peak equity will not be reduced by an edit.</small>
               {editError ? <div className="error" role="alert">{editError}</div> : null}
               <div style={{display:"flex",gap:8,marginTop:16}}>
                 <button className="btn primary" type="submit" disabled={editMutation.isPending}>{editMutation.isPending ? "Saving…" : "Save changes"}</button>
