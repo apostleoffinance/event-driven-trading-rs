@@ -395,7 +395,7 @@ pub async fn decommission_account(
         Ok(v) => v,
         Err(_) => return internal(),
     }) else { return not_found(); };
-    let account_name = label.unwrap_or_else(|| id.clone());
+    let account_name = if label.trim().is_empty() { id.clone() } else { label };
     if input.confirmation_name.trim() != account_name {
         return error(StatusCode::BAD_REQUEST, "confirmation_mismatch", "Enter the exact account name to confirm removal.");
     }
