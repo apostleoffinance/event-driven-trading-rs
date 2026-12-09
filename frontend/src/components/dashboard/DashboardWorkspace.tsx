@@ -254,7 +254,7 @@ export function DashboardWorkspace({
       <article className="panel dashboard-kpi dashboard-allocation-kpi">
         <div className="dashboard-allocation-heading"><span>PORTFOLIO ALLOCATION</span><small>{allocationAccounts.length} account{allocationAccounts.length===1?"":"s"}</small></div>
         {allocationTotal > 0 ? <div className="dashboard-allocation-content">
-          <div className="dashboard-allocation-donut" role="img" aria-label={allocationAccounts.map((account,index)=>`${account.name}: ${(finite(account.equity)/allocationTotal*100).toFixed(1)} percent`).join(", ")}>
+          <div className="dashboard-allocation-donut" role="img" aria-label={allocationAccounts.map((account)=>`${account.name}: ${(finite(account.equity)/allocationTotal*100).toFixed(1)} percent`).join(", ")}>
             <svg viewBox="0 0 100 100" aria-hidden="true">
               <circle cx="50" cy="50" r="38" fill="none" stroke="var(--bg-3)" strokeWidth="12"/>
               {allocationAccounts.map((account,index)=>{
