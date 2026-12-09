@@ -49,6 +49,7 @@ export default function AnalyticsLabPage() {
   const [datePreset, setDatePreset] = useState("all");
   const [filtersExpanded, setFiltersExpanded] = useState(true);
   const [filtersRestored, setFiltersRestored] = useState(false);
+  const [reportPreviewOpen, setReportPreviewOpen] = useState(false);
   const [savedViewError, setSavedViewError] = useState<string | null>(null);
   const [viewName, setViewName] = useState("");
   const [selectedGroup, setSelectedGroup] = useState<{kind:"symbol"|"setup"|"session"|"weekday"|"hour"|"month"|"week"|"date";key:string}|null>(null);
@@ -63,6 +64,14 @@ export default function AnalyticsLabPage() {
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [selectedTrade]);
+  useEffect(() => {
+    if (!reportPreviewOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setReportPreviewOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [reportPreviewOpen]);
   useEffect(() => {
     setAuthenticated(hasSession());
     setUserEmail(getSessionUser()?.email ?? null);
@@ -232,7 +241,7 @@ export default function AnalyticsLabPage() {
       }
       return all;
     },
-    enabled: authenticated && accounts.isSuccess,
+    enabled: reportPreviewOpen && authenticated && accounts.isSuccess,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
     retry: 1,
@@ -319,13 +328,19 @@ export default function AnalyticsLabPage() {
   };
   return <div className="analytics-page">
     <header className="page-header analytics-page-header"><div><span className="analytics-eyebrow">TRADING INTELLIGENCE WORKSPACE</span><h1>Analytics Lab</h1><p>Understand your trading performance.</p>{a?.generated_at ? <small className="muted">Updated {new Date(a.generated_at).toLocaleTimeString("en-GB",{timeZone:"UTC",hour:"2-digit",minute:"2-digit"})} UTC · Times grouped by UTC</small> : null}</div><div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><Link className="btn" href="/market-data">Open TradingView Market Analysis</Link><span className="badge ok">Journal-connected · {accounts.data?.length ?? 0} accounts</span></div></header>
-    <section className="analytics-report-section" aria-labelledby="analytics-report-heading">
-      <div className="analytics-section-heading">
-        <div><span className="analytics-eyebrow">DOWNLOADABLE REPORT</span><h2 id="analytics-report-heading">Trading Performance Report</h2><p className="muted">Create a daily, monthly or yearly performance snapshot and export it as PNG or JPEG.</p></div>
-        <span className="analytics-report-source">Journal · Closed trades</span>
-      </div>
-      {reportTrades.isLoading ? <div className="panel muted">Preparing your performance report…</div> : reportTrades.isError ? <div className="panel error" role="alert">Unable to load Journal trades for the downloadable report.</div> : <TradingPerformanceReport trades={reportTrades.data ?? []} currency={displayCurrency} initialBalance={selectedAccount ? Number(selectedAccount.initial_balance) : (accounts.data ?? []).filter(account => !account.archived && account.currency.toUpperCase() === displayCurrency.toUpperCase()).reduce((sum, account) => sum + Number(account.initial_balance || 0), 0)} />}
-    </section>
+    <div className="analytics-report-launcher">
+      <div><span className="analytics-eyebrow">REPORTS</span><p className="muted">Generate a shareable snapshot of your Journal trading performance.</p></div>
+      <button className="btn analytics-report-launch-button" type="button" onClick={() => setReportPreviewOpen(true)}>Preview &amp; download report</button>
+    </div>
+    {reportPreviewOpen ? <div className="analytics-report-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setReportPreviewOpen(false); }}>
+      <section className="analytics-report-dialog" role="dialog" aria-modal="true" aria-labelledby="analytics-report-dialog-title">
+        <header className="analytics-report-dialog-header">
+          <div><span className="analytics-eyebrow">DOWNLOADABLE REPORT</span><h2 id="analytics-report-dialog-title">Trading Performance Report</h2><p className="muted">Preview your daily, monthly or yearly Journal performance, then export it as PNG or JPEG.</p></div>
+          <button className="btn analytics-report-close" type="button" onClick={() => setReportPreviewOpen(false)} aria-label="Close report preview">Close</button>
+        </header>
+        {reportTrades.isLoading ? <div className="panel muted">Preparing your performance report…</div> : reportTrades.isError ? <div className="panel error" role="alert">Unable to load Journal trades for the downloadable report. <button className="btn" type="button" onClick={() => void reportTrades.refetch()}>Retry</button></div> : <TradingPerformanceReport trades={reportTrades.data ?? []} currency={displayCurrency} initialBalance={selectedAccount ? Number(selectedAccount.initial_balance) : (accounts.data ?? []).filter(account => !account.archived && account.currency.toUpperCase() === displayCurrency.toUpperCase()).reduce((sum, account) => sum + Number(account.initial_balance || 0), 0)} />}
+      </section>
+    </div> : null}
     <section className="panel analytics-filter-panel">
       <div className="analytics-filter-header"><div><span className="analytics-eyebrow">ANALYSIS CONTROLS</span><h2 className="analytics-filter-title">Filters</h2><p className="muted">Filter by account, date, instrument and setup.</p></div><div className="analytics-filter-actions"><span className="analytics-filter-count">{a?.trade_count ?? 0} qualifying trades</span><button className="btn" type="button" onClick={()=>setFiltersExpanded(value=>!value)} aria-expanded={filtersExpanded}>{filtersExpanded?"Collapse filters":"Expand filters"}</button><button className="btn" type="button" onClick={()=>{setAccountId("");setFromDate("");setToDate("");setDatePreset("all");setSymbolFilter("");setSetupFilter("");}}>Reset</button></div></div>
       {filtersExpanded ? <div className="analytics-filter-grid">
