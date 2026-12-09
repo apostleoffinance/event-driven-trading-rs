@@ -30,7 +30,27 @@ export default function AccountsPage() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [selectedExecutionAccountId, setSelectedExecutionAccountId] = useState("");
   const [selectedJournalAccountId, setSelectedJournalAccountId] = useState("");
+  const [journalEditOpen, setJournalEditOpen] = useState(false);
+  const [journalEditName, setJournalEditName] = useState("");
+  const [journalEditBroker, setJournalEditBroker] = useState("");
+  const [journalEditType, setJournalEditType] = useState("personal");
+  const [journalEditCurrency, setJournalEditCurrency] = useState("USD");
+  const [journalEditBalance, setJournalEditBalance] = useState("");
+  const [journalEditError, setJournalEditError] = useState<string | null>(null);
   const { data: journalAccounts = [], isLoading: journalLoading } = useQuery({ queryKey: ["journal","accounts"], queryFn: journalApi.listAccounts });
+  const journalEditMutation = useMutation({
+    mutationFn: (input:{id:string;name:string;broker:string;account_type:string;currency:string;initial_balance:string}) => journalApi.updateAccount(input.id,{name:input.name,broker:input.broker || null,account_type:input.account_type,currency:input.currency,initial_balance:input.initial_balance}),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey:["journal","accounts"]}),
+        queryClient.invalidateQueries({queryKey:["journal","portfolio"]}),
+        queryClient.invalidateQueries({queryKey:["journal","trades"]}),
+        queryClient.invalidateQueries({queryKey:["journal","analytics"]}),
+      ]);
+      setJournalEditOpen(false); setJournalEditError(null);
+    },
+    onError: error => setJournalEditError(error instanceof Error ? error.message : "Journal account update failed."),
+  });
   const linkMutation = useMutation({ mutationFn: ({id, linkedId}:{id:string;linkedId:string|null}) => journalApi.linkTradingAccount(id, linkedId), onSuccess: async () => { await queryClient.invalidateQueries({queryKey:["journal","accounts"]}); await queryClient.invalidateQueries({queryKey:["journal","portfolio"]}); } });
   const archiveMutation = useMutation({ mutationFn: (id:string) => journalApi.archiveAccount(id), onSuccess: async () => { await queryClient.invalidateQueries({queryKey:["journal","accounts"]}); await queryClient.invalidateQueries({queryKey:["journal","portfolio"]}); await queryClient.invalidateQueries({queryKey:["journal","trades"]}); setSelectedJournalAccountId(""); } });
   const permanentDeleteMutation = useMutation({
@@ -54,6 +74,11 @@ export default function AccountsPage() {
     },
     onError: (error) => setEditError(error instanceof Error ? error.message : "Account update failed.")
   });
+  const openJournalAccountEditor = (account: (typeof journalAccounts)[number]) => {
+    setJournalEditName(account.name); setJournalEditBroker(account.broker ?? "");
+    setJournalEditType(account.account_type); setJournalEditCurrency(account.currency);
+    setJournalEditBalance(account.initial_balance); setJournalEditError(null); setJournalEditOpen(true);
+  };
   const openAccountEditor = () => {
     if (!featuredAccount || featuredAccount.environment !== "PAPER" || featuredAccount.type !== "Simulated") return;
     setEditName(featuredAccount.name);
@@ -111,6 +136,7 @@ export default function AccountsPage() {
         {journalLoading ? <div className="loading">Loading Journal accounts…</div> : (() => { const activeJournalAccounts=journalAccounts.filter((a)=>!a.archived); const account=activeJournalAccounts.find((a)=>a.id===selectedJournalAccountId) ?? activeJournalAccounts[0]; return !account ? <p className="metric-sub">No active Journal accounts found.</p> : <div className="journal-account-detail">
           <div className="journal-account-detail-main"><div><span className="metric-label">SELECTED JOURNAL ACCOUNT</span><h3>{account.name}</h3><p className="metric-sub">{account.account_type} · {account.broker || "No broker specified"} · {account.currency}</p></div><div className="journal-account-balance"><span className="metric-label">INITIAL BALANCE</span><strong>{formatPerformanceValue(account.initial_balance,account.currency,performanceMode)}</strong></div></div>
           <div className="journal-account-detail-footer"><label className="journal-account-link-field"><span className="metric-label">LINKED TRADING ACCOUNT</span><select aria-label={`Trading account for ${account.name}`} className="input" value={account.linked_trading_account_id || ""} disabled={linkMutation.isPending} onChange={(event)=>linkMutation.mutate({id:account.id,linkedId:event.target.value || null})}><option value="">Journal only — not linked</option>{data.map((trading)=><option key={trading.id} value={trading.id}>{trading.name} · {trading.venueName}</option>)}</select></label><div className="journal-account-actions">
+            <button type="button" className="icon-button" title={`Edit ${account.name}`} aria-label={`Edit Journal account ${account.name}`} disabled={journalEditMutation.isPending} onClick={()=>openJournalAccountEditor(account)}><Pencil size={16}/></button>
             <button type="button" className="icon-button danger-icon-button" title={`Archive ${account.name}`} aria-label={`Archive Journal account ${account.name}`} disabled={archiveMutation.isPending || permanentDeleteMutation.isPending} onClick={()=>{if(window.confirm(`Archive “${account.name}”? Its trades, screenshots and historical records will be preserved. You can no longer add trades to this account.`))archiveMutation.mutate(account.id);}}><Archive size={16}/></button>
             <button type="button" className="icon-button danger-icon-button" title={`Permanently delete ${account.name}`} aria-label={`Permanently delete Journal account ${account.name}`} disabled={archiveMutation.isPending || permanentDeleteMutation.isPending} onClick={()=>{
               const confirmationName=window.prompt(`Permanent deletion is only allowed for an empty, unlinked Journal account. Type the exact account name to continue:\\n\\n${account.name}`);
@@ -130,6 +156,33 @@ export default function AccountsPage() {
         {permanentDeleteMutation.isSuccess ? <p className="metric-sub" role="status">Empty Journal account permanently deleted.</p> : null}
       </section>
 
+      {journalEditOpen ? (
+        <>
+          <button type="button" className="drawer-backdrop" aria-label="Close Journal account editor" onClick={()=>setJournalEditOpen(false)} />
+          <aside className="drawer" role="dialog" aria-modal="true" aria-label="Edit Journal account">
+            <h2 style={{marginTop:0,fontSize:16,fontWeight:500}}>Edit Journal Account</h2>
+            <p className="metric-sub">Update the account profile or correct its opening capital. Existing trades and linked trading-account history are preserved.</p>
+            <form onSubmit={event=>{event.preventDefault();const account=journalAccounts.find(a=>a.id===(selectedJournalAccountId || journalAccounts.find(a=>!a.archived)?.id));if(!account)return;journalEditMutation.mutate({id:account.id,name:journalEditName.trim(),broker:journalEditBroker.trim(),account_type:journalEditType,currency:journalEditCurrency.trim().toUpperCase(),initial_balance:journalEditBalance});}}>
+              <label className="metric-label" htmlFor="journal-edit-name">Account name</label>
+              <input id="journal-edit-name" className="input" style={{width:"100%",padding:8,marginBottom:10}} value={journalEditName} maxLength={100} onChange={e=>setJournalEditName(e.target.value)} required />
+              <label className="metric-label" htmlFor="journal-edit-broker">Broker / firm</label>
+              <input id="journal-edit-broker" className="input" style={{width:"100%",padding:8,marginBottom:10}} value={journalEditBroker} maxLength={100} onChange={e=>setJournalEditBroker(e.target.value)} placeholder="Broker or prop firm" />
+              <label className="metric-label" htmlFor="journal-edit-type">Account type</label>
+              <select id="journal-edit-type" className="input" style={{width:"100%",padding:8,marginBottom:10}} value={journalEditType} onChange={e=>setJournalEditType(e.target.value)}>{["personal","prop","challenge","funded","demo"].map(v=><option key={v} value={v}>{v.charAt(0).toUpperCase()+v.slice(1)}</option>)}</select>
+              <label className="metric-label" htmlFor="journal-edit-currency">Currency</label>
+              <input id="journal-edit-currency" className="input" style={{width:"100%",padding:8,marginBottom:10}} value={journalEditCurrency} maxLength={3} onChange={e=>setJournalEditCurrency(e.target.value.toUpperCase())} pattern="[A-Za-z]{3}" required />
+              <label className="metric-label" htmlFor="journal-edit-balance">Initial balance / capital</label>
+              <input id="journal-edit-balance" className="input num" style={{width:"100%",padding:8,marginBottom:6}} type="number" min="0" step="0.01" value={journalEditBalance} onChange={e=>setJournalEditBalance(e.target.value)} required />
+              <small className="metric-sub">Changing initial balance updates the Journal account's opening capital; it does not rewrite trade records.</small>
+              {journalEditError ? <p className="error" role="alert">{journalEditError}</p> : null}
+              <div style={{display:"flex",gap:8,marginTop:16}}>
+                <button className="btn primary" type="submit" disabled={journalEditMutation.isPending || !journalEditName.trim() || !/^[A-Za-z]{3}$/.test(journalEditCurrency) || Number(journalEditBalance)<0}>{journalEditMutation.isPending?"Saving…":"Save changes"}</button>
+                <button className="btn" type="button" disabled={journalEditMutation.isPending} onClick={()=>setJournalEditOpen(false)}>Cancel</button>
+              </div>
+            </form>
+          </aside>
+        </>
+      ) : null}
       {editOpen && featuredAccount ? (
         <>
           <button type="button" className="drawer-backdrop" aria-label="Close account editor" onClick={() => setEditOpen(false)} />
