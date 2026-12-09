@@ -82,7 +82,7 @@ export type Account = {
   venueId: string;
   venueName: string;
   environment: Environment;
-  startingCapital: Money;
+  startingCapital?: Money;
   balance: Money;
   equity: Money;
   availableCapital: Money;
