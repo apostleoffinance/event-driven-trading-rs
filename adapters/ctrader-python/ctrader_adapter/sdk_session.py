@@ -62,6 +62,11 @@ class DemoReadOnlySession:
                 ProtoOASpotEvent,
                 ProtoOAGetTrendbarsRes,
                 ProtoOATraderUpdatedEvent,
+                ProtoOATraderReq,
+                ProtoOASymbolsListReq,
+                ProtoOAGetTrendbarsReq,
+                ProtoOASubscribeSpotsReq,
+                ProtoOASubscribeLiveTrendbarReq,
             )
             from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOATrendbarPeriod
         except ImportError as exc:
