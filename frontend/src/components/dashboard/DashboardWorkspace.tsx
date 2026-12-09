@@ -157,10 +157,17 @@ export function DashboardWorkspace({
         };
       });
 
+      const openingPoint = {
+        trade_id: "aggregate-opening",
+        closed_at: "0000-01-01T00:00:00.000Z",
+        net_pnl: "0",
+        equity: "0",
+        drawdown: "0",
+      };
       return {
         currency,
         startingBalance,
-        analytics: { ...group.accounts[0].analytics, equity_curve } as JournalAnalytics,
+        analytics: { ...group.accounts[0].analytics, equity_curve: [openingPoint, ...equity_curve] } as JournalAnalytics,
       };
     });
   }, [activeAccounts, activeQueryResults]);
