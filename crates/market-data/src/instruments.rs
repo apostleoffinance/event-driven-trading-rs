@@ -75,6 +75,7 @@ pub static INSTRUMENTS: &[Instrument] = &[
         aliases: &[
             (ProviderId::Mt5Bridge, "EURUSD"),
             (ProviderId::BiQuote, "EURUSD"),
+            (ProviderId::CTrader, "EURUSD"),
         ],
         demo_reference_price: 1.0841,
     },
@@ -89,6 +90,7 @@ pub static INSTRUMENTS: &[Instrument] = &[
         aliases: &[
             (ProviderId::Mt5Bridge, "GBPUSD"),
             (ProviderId::BiQuote, "GBPUSD"),
+            (ProviderId::CTrader, "GBPUSD"),
         ],
         demo_reference_price: 1.269,
     },
@@ -259,6 +261,17 @@ pub static INSTRUMENTS: &[Instrument] = &[
         volume_kind: Some(VolumeKind::Tick),
         aliases: &[(ProviderId::BiQuote, "GBPJPY")],
         demo_reference_price: 190.0,
+    },
+    Instrument {
+        id: "XAUUSD",
+        display_symbol: "Gold / USD",
+        asset_class: AssetClass::Commodity,
+        venue: None,
+        default_provider: ProviderId::BiQuote,
+        price_precision: 2,
+        volume_kind: Some(VolumeKind::Tick),
+        aliases: &[(ProviderId::BiQuote, "XAUUSD"), (ProviderId::CTrader, "XAUUSD")],
+        demo_reference_price: 2_650.0,
     },
     Instrument {
         id: "BTCUSDT",
