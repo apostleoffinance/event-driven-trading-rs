@@ -1,0 +1,35 @@
+"""Read-only account and symbol normalisation helpers for cTrader responses."""
+from __future__ import annotations
+from decimal import Decimal
+from typing import Any
+
+
+def _scaled_money(value: int, digits: int) -> str:
+    if digits < 0 or digits > 12: raise ValueError("moneyDigits must be between 0 and 12")
+    return format(Decimal(int(value)).scaleb(-digits), "f")
+
+
+def account_snapshot(trader: Any) -> dict[str, Any]:
+    """Normalise only fields actually supplied by ProtoOATrader; no inferred equity."""
+    account_id = int(trader.ctidTraderAccountId)
+    digits = int(getattr(trader, "moneyDigits", 2))
+    if account_id <= 0: raise ValueError("invalid cTrader account identity")
+    result = {
+        "account_id": str(account_id),
+        "balance": _scaled_money(trader.balance, digits),
+        "deposit_asset_id": str(int(trader.depositAssetId)),
+        "money_digits": digits,
+        "balance_version": int(getattr(trader, "balanceVersion", 0)),
+        "account_type": int(getattr(trader, "accountType", 0)),
+    }
+    return result
+
+
+def symbol_metadata(symbol: Any) -> dict[str, Any]:
+    symbol_id = int(symbol.symbolId)
+    digits = int(symbol.digits)
+    name = str(symbol.symbolName if hasattr(symbol, "symbolName") else symbol.name).strip()
+    if symbol_id <= 0 or not name or not 0 <= digits <= 12:
+        raise ValueError("invalid cTrader symbol metadata")
+    return {"symbol_id": str(symbol_id), "name": name, "digits": digits,
+            "pip_position": int(getattr(symbol, "pipPosition", 0))}
