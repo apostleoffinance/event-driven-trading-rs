@@ -57,6 +57,7 @@ class DemoReadOnlySession:
                 ProtoOAAccountAuthRes,
                 ProtoOATraderRes,
                 ProtoOASymbolsListRes,
+                ProtoOASymbolByIdReq,
                 ProtoOASymbolByIdRes,
                 ProtoOASpotEvent,
                 ProtoOAGetTrendbarsRes,
@@ -170,7 +171,7 @@ class DemoReadOnlySession:
                 for bar in payload.trendbar:
                     candle = trendbar_to_candle(bar, digits).as_dict()
                     candle["instrument"] = name
-                    candle["timeframe"] = str(payload.period)
+                    candle["timeframe"] = self._messages["ProtoOATrendbarPeriod"].Name(int(payload.period))
                     self._on_message(event_envelope(
                         "market.candle", self.account_id, name,
                         candle["timestamp_ms"], candle,
