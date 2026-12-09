@@ -18,3 +18,13 @@ def test_symbol_metadata_requires_valid_identity():
     assert symbol_metadata(symbol)["name"] == "EURUSD"
     with pytest.raises(ValueError):
         symbol_metadata(SimpleNamespace(symbolId=0, symbolName="", digits=20, pipPosition=0))
+
+
+def test_account_snapshot_refuses_to_guess_optional_money_precision():
+    class Trader:
+        ctidTraderAccountId = 123
+        balance = 123456
+        depositAssetId = 1
+        def HasField(self, name): return name != "moneyDigits"
+    with pytest.raises(ValueError, match="refusing to guess"):
+        account_snapshot(Trader())
