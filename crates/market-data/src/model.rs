@@ -95,6 +95,7 @@ pub enum AssetClass {
     Forex,
     CryptoSpot,
     CryptoPerpetual,
+    Commodity,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
