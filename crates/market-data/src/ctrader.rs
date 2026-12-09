@@ -28,7 +28,7 @@ struct State { candles:HashMap<(String,Timeframe),Vec<Candle>>, quotes:HashMap<(
 pub struct CTraderMarketData { state:Arc<RwLock<State>>, stale_after:Duration }
 impl CTraderMarketData {
  pub fn new(stale_after:Duration)->Self { Self{state:Arc::new(RwLock::new(State::default())),stale_after} }
- pub async fn ingest(&self,e:CTraderEnvelope,now_ms:i64)->Result<(),String>{
+ pub async fn ingest(&self,e:CTraderEnvelope,now_ms:i64)->Result<(), &'static str>{
   if e.schema_version!=1 || e.provider!="ctrader" || e.environment!="demo" || !e.read_only || e.account_id.trim().is_empty() || e.instrument.trim().is_empty() || e.event_id.trim().is_empty() || e.occurred_at_ms<=0 {return Err("invalid cTrader event envelope".into())}
   let mut s=self.state.write().map_err(|_|\"cTrader state lock poisoned\")?;
   if s.account_id.as_ref().is_some_and(|id|id!=&e.account_id){return Err("cTrader account identity changed; restart the scoped worker".into())}
