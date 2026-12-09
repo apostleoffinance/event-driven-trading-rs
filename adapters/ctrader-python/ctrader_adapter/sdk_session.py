@@ -177,6 +177,22 @@ class DemoReadOnlySession:
                     "market.quote", self.account_id, name,
                     quote["timestamp_ms"], quote,
                 ))
+                # cTrader delivers live trendbars inside ProtoOASpotEvent.trendbar.
+                for bar in payload.trendbar:
+                    if hasattr(bar, "HasField") and not bar.HasField("period"):
+                        self._on_message({
+                            "type": "connector.warning",
+                            "code": "live_trendbar_missing_period",
+                        })
+                        continue
+                    period = self._messages["ProtoOATrendbarPeriod"].Name(int(bar.period))
+                    candle = trendbar_to_candle(bar, digits).as_dict()
+                    candle["instrument"] = name
+                    candle["timeframe"] = period
+                    self._on_message(event_envelope(
+                        "market.candle", self.account_id, name,
+                        candle["timestamp_ms"], candle,
+                    ))
             elif payload_type == ProtoOAGetTrendbarsRes().payloadType:
                 symbol_id = int(payload.symbolId)
                 metadata = self._symbols.get(symbol_id)
@@ -289,6 +305,9 @@ class DemoReadOnlySession:
     def subscribe_live_bars(self, symbol_id: int, period: str) -> None:
         if symbol_id not in self._symbols:
             raise ValueError("unknown cTrader symbol ID")
+        # Spot subscription must be established before live trendbar subscription.
+        if symbol_id not in self._quote_subscriptions:
+            self.subscribe_quotes(symbol_id)
         self._bar_subscriptions.add((symbol_id, period))
         request = self._messages["ProtoOASubscribeLiveTrendbarReq"]()
         request.symbolId = symbol_id
