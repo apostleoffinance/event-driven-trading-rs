@@ -201,6 +201,65 @@ pub async fn update_account_migration_metadata(
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PermanentAccountDelete {
+    pub confirmation_name: String,
+    pub reason: String,
+}
+
+/// Permanently remove an empty, unlinked Journal account. Historical trades are
+/// deliberately never cascaded by this endpoint; accounts with history must be archived.
+pub async fn permanently_delete_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<PermanentAccountDelete>,
+) -> Response {
+    let claims = match principal(&state, &headers) {
+        Ok(c) => c,
+        Err(e) => return e.into_response(),
+    };
+    if input.reason.trim().is_empty() || input.reason.len() > 1000 {
+        return err(StatusCode::BAD_REQUEST, "invalid_request", "A deletion reason is required.");
+    }
+    let mut tx = match state.store.pool().begin().await {
+        Ok(tx) => tx,
+        Err(_) => return internal(),
+    };
+    let row = sqlx::query_as::<_, (String, Option<String>, bool, i64)>(
+        "SELECT name,linked_trading_account_id,archived,(SELECT COUNT(*) FROM journal_trades t WHERE t.owner_id=a.owner_id AND t.journal_account_id=a.id) FROM journal_accounts a WHERE owner_id=$1 AND id=$2 FOR UPDATE"
+    ).bind(&claims.sub).bind(&id).fetch_optional(&mut *tx).await;
+    let Some((name, linked_account, archived, trade_count)) = (match row {
+        Ok(row) => row,
+        Err(_) => return internal(),
+    }) else { return not_found(); };
+    if input.confirmation_name.trim() != name {
+        return err(StatusCode::BAD_REQUEST, "confirmation_mismatch", "Enter the exact Journal account name to confirm deletion.");
+    }
+    if linked_account.is_some() {
+        return err(StatusCode::CONFLICT, "account_still_linked", "Unlink the trading account before permanently deleting this Journal account.");
+    }
+    if trade_count > 0 {
+        return err(StatusCode::CONFLICT, "account_has_history", "This Journal account contains trade history. Archive it to preserve those records; permanent deletion is only available for empty accounts.");
+    }
+    if !archived {
+        return err(StatusCode::CONFLICT, "account_must_be_archived", "Archive the Journal account first, then confirm permanent deletion.");
+    }
+    if sqlx::query("INSERT INTO journal_account_lifecycle_events(owner_id,account_id,account_name,event_type,reason) VALUES($1,$2,$3,'PERMANENTLY_DELETED',$4)")
+        .bind(&claims.sub).bind(&id).bind(&name).bind(input.reason.trim()).execute(&mut *tx).await.is_err() {
+        return internal();
+    }
+    match sqlx::query("DELETE FROM journal_accounts WHERE owner_id=$1 AND id=$2 AND archived=TRUE")
+        .bind(&claims.sub).bind(&id).execute(&mut *tx).await {
+        Ok(result) if result.rows_affected() == 1 => {}
+        Ok(_) => return not_found(),
+        Err(_) => return err(StatusCode::CONFLICT, "account_delete_rejected", "The account is still referenced and could not be deleted."),
+    }
+    if tx.commit().await.is_err() { return internal(); }
+    StatusCode::NO_CONTENT.into_response()
+}
+
 pub async fn archive_account(
     State(state): State<AppState>,
     headers: HeaderMap,
