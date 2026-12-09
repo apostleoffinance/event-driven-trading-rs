@@ -27,3 +27,4 @@ addopts = "-q"
 
 [project.scripts]
 edgenest-ctrader-worker = "ctrader_adapter.worker:run"
+edgenest-ctrader-token-bootstrap = "ctrader_adapter.bootstrap_tokens:bootstrap"
