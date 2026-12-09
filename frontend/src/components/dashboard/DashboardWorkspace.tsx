@@ -129,22 +129,37 @@ export function DashboardWorkspace({
       group.accounts.push({ id: account.id, balance: finite(account.initial_balance), analytics });
       groups.set(currency, group);
     });
+
     return [...groups.entries()].map(([currency, group]) => {
-      const latest = new Map<string, number>();
+      const latestEquity = new Map(group.accounts.map(account => [account.id, account.balance]));
+      const startingBalance = group.accounts.reduce((sum, account) => sum + account.balance, 0);
       const events = group.accounts.flatMap(account => account.analytics.equity_curve.map(point => ({
-        accountId: account.id, closed_at: point.closed_at, trade_id: point.trade_id,
-        net_pnl: finite(point.net_pnl), equity: finite(point.equity),
+        accountId: account.id,
+        closed_at: point.closed_at,
+        trade_id: point.trade_id,
+        realizedPnl: finite(point.net_pnl),
       }))).sort((a,b) => a.closed_at.localeCompare(b.closed_at));
-      let peak = 0;
+
+      let cumulativePnl = 0;
+      let peakPnl = 0;
       const equity_curve = events.map(event => {
-        latest.set(event.accountId, event.equity);
-        const equity = [...latest.values()].reduce((sum,value)=>sum+value,0);
-        peak = Math.max(peak,equity);
-        return { trade_id: event.trade_id, closed_at: event.closed_at, net_pnl: String(event.net_pnl), equity: String(equity), drawdown: String(Math.max(0,peak-equity)) };
+        const nextEquity = (latestEquity.get(event.accountId) ?? 0) + event.realizedPnl;
+        latestEquity.set(event.accountId, nextEquity);
+        const combinedEquity = [...latestEquity.values()].reduce((sum,value)=>sum+value,0);
+        cumulativePnl = combinedEquity - startingBalance;
+        peakPnl = Math.max(peakPnl, cumulativePnl);
+        return {
+          trade_id: event.trade_id,
+          closed_at: event.closed_at,
+          net_pnl: String(event.realizedPnl),
+          equity: String(cumulativePnl),
+          drawdown: String(Math.max(0, peakPnl - cumulativePnl)),
+        };
       });
+
       return {
         currency,
-        startingBalance: group.accounts.reduce((sum,account)=>sum+account.balance,0),
+        startingBalance,
         analytics: { ...group.accounts[0].analytics, equity_curve } as JournalAnalytics,
       };
     });
