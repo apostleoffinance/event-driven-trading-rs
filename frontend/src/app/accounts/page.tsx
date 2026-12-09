@@ -168,7 +168,7 @@ export default function AccountsPage() {
               <label className="metric-label" htmlFor="journal-edit-broker">Broker / firm</label>
               <input id="journal-edit-broker" className="input" style={{width:"100%",padding:8,marginBottom:10}} value={journalEditBroker} maxLength={100} onChange={e=>setJournalEditBroker(e.target.value)} placeholder="Broker or prop firm" />
               <label className="metric-label" htmlFor="journal-edit-type">Account type</label>
-              <select id="journal-edit-type" className="input" style={{width:"100%",padding:8,marginBottom:10}} value={journalEditType} onChange={e=>setJournalEditType(e.target.value)}>{["personal","prop","challenge","funded","demo"].map(v=><option key={v} value={v}>{v.charAt(0).toUpperCase()+v.slice(1)}</option>)}</select>
+              <select id="journal-edit-type" className="input" style={{width:"100%",padding:8,marginBottom:10}} value={journalEditType} onChange={e=>setJournalEditType(e.target.value)}>{["journal","paper","funded","live","demo"].map(v=><option key={v} value={v}>{v.charAt(0).toUpperCase()+v.slice(1)}</option>)}</select>
               <label className="metric-label" htmlFor="journal-edit-currency">Currency</label>
               <input id="journal-edit-currency" className="input" style={{width:"100%",padding:8,marginBottom:10}} value={journalEditCurrency} maxLength={3} onChange={e=>setJournalEditCurrency(e.target.value.toUpperCase())} pattern="[A-Za-z]{3}" required />
               <label className="metric-label" htmlFor="journal-edit-balance">Initial balance / capital</label>
