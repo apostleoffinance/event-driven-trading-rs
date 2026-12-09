@@ -6,7 +6,7 @@ import { Activity, BarChart3, Layers3, Scale, Target } from "lucide-react";
 import { formatPerformanceValue, usePerformanceDisplay } from "@/features/performance/PerformanceDisplayProvider";
 
 const ReactECharts = dynamic(() => import("echarts-for-react"), { ssr: false });
-const instrumentColors = ["#08a8e8", "#ff9600", "#8b5cf6", "#11c5b4", "#5b8def", "#e879a8", "#9ca3af"];
+const instrumentColors = ["#084360", "#98590C", "#315570", "#081F32", "#6f9bb7"];
 type BreakdownRow = { key: string; pnl: string };
 
 function shortLabel(value: string) {
