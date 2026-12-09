@@ -18,6 +18,8 @@
 
 ### Code delivered
 
+- `frontend/src/features/terminal/types.ts`: schema-versioned TypeScript contracts for workspaces, modules, grid positions, chart layouts, indicator configs, drawings and local recovery drafts.
+- `frontend/src/features/terminal/module-catalog.ts`: typed read-only module catalogue and starter sizing metadata.
 - `crates/market-data/src/stream.rs`: versioned read-only quote and provider-capability contracts, decimal-string validation and unit tests.
 - `crates/market-data/src/lib.rs`: exports the new stream contract module.
 - Existing candle endpoint/provider traits are unchanged, preserving backward compatibility.
