@@ -20,6 +20,7 @@ export default function AccountsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [accountName, setAccountName] = useState("My Paper Account");
   const [initialCapital, setInitialCapital] = useState("10000");
+  const [initialEquity, setInitialEquity] = useState("10000");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [selectedExecutionAccountId, setSelectedExecutionAccountId] = useState("");
@@ -117,7 +118,7 @@ export default function AccountsPage() {
               try {
                 await apiRequest("/api/v1/trading/accounts", {
                   method: "POST",
-                  body: JSON.stringify({ name: accountName, initial_capital: initialCapital }),
+                  body: JSON.stringify({ name: accountName, initial_capital: initialCapital, initial_equity: initialEquity }),
                 });
                 await queryClient.invalidateQueries({ queryKey: ["accounts"] });
                 await queryClient.invalidateQueries({ queryKey: ["risk", "overview"] });
@@ -133,6 +134,9 @@ export default function AccountsPage() {
               <input id="paper-account-name" className="input" style={{ width: "100%", padding: 8, border: "1px solid var(--border)", background: "var(--panel)", borderRadius: 6, marginBottom: 8 }} value={accountName} maxLength={80} onChange={(e) => setAccountName(e.target.value)} required />
               <label className="metric-label" htmlFor="paper-account-capital" style={{ marginTop: 12 }}>Starting capital (account currency)</label>
               <input id="paper-account-capital" className="input num" style={{ width: "100%", padding: 8, border: "1px solid var(--border)", background: "var(--panel)", borderRadius: 6, marginBottom: 8 }} type="number" min="0.01" step="0.01" value={initialCapital} onChange={(e) => setInitialCapital(e.target.value)} required />
+              <label className="metric-label" htmlFor="paper-account-equity" style={{ marginTop: 12 }}>Current equity (account currency)</label>
+              <input id="paper-account-equity" className="input num" style={{ width: "100%", padding: 8, border: "1px solid var(--border)", background: "var(--panel)", borderRadius: 6, marginBottom: 4 }} type="number" min="0.01" step="0.01" value={initialEquity} onChange={(e) => setInitialEquity(e.target.value)} required />
+              <small className="metric-sub">Set this to the account's current equity. It defaults to starting capital for a new account.</small>
               {createError ? <div className="error" role="alert">{createError}</div> : null}
               <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
                 <button className="btn primary" type="submit" disabled={creating}>{creating ? "Creating…" : "Create account"}</button>
