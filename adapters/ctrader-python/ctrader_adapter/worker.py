@@ -22,7 +22,14 @@ def run()->None:
     token_client=CTraderTokenClient(config.client_id,secret,config.redirect_uri)
     manager=OAuthTokenManager(token_client,tokens)
     stop=asyncio.Event()
+    force_refresh=asyncio.Event()
     loop=asyncio.new_event_loop();asyncio.set_event_loop(loop)
+
+    def on_sdk_event(event):
+        if isinstance(event,dict) and "schema_version" in event:
+            transport.publish(event)
+        elif isinstance(event,dict) and event.get("state")=="token_invalidated":
+            loop.call_soon_threadsafe(force_refresh.set)
     for sig in (signal.SIGINT,signal.SIGTERM):
         try:loop.add_signal_handler(sig,stop.set)
         except NotImplementedError:pass
@@ -33,16 +40,21 @@ def run()->None:
                 try:
                     current=await manager.refresh_if_needed()
                     if current is not tokens:store.save(current)
-                    session=DemoReadOnlySession(config,secret,current.access_token,account_id,transport.publish)
+                    session=DemoReadOnlySession(config,secret,current.access_token,account_id,on_sdk_event)
                     session.start()
                     # SDK/Twisted reactor owns its own lifecycle; this supervisor
                     # observes worker health and rotates tokens before expiry.
                     while not stop.is_set():
                         await asyncio.sleep(5)
-                        refreshed=await manager.refresh_if_needed()
+                        if force_refresh.is_set():
+                            force_refresh.clear()
+                            refreshed=await manager.refresh_if_needed(force=True)
+                        else:
+                            refreshed=await manager.refresh_if_needed()
                         if refreshed.refresh_token!=current.refresh_token:
                             store.save(refreshed);session.update_access_token(refreshed.access_token);session.reauthorize_account();current=refreshed
                         if transport.pending>1800:raise RuntimeError("Rust event transport backpressure threshold reached")
+                        if not transport.healthy:raise RuntimeError("Rust event transport stopped after delivery failure")
                 except Exception:
                     if stop.is_set():break
                     await asyncio.sleep(5)
