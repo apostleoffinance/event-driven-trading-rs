@@ -3743,3 +3743,10 @@ h1, h2, h3, h4 { font-family: var(--font-sans); font-weight: 500; }
   .portfolio-workspace .portfolio-exposure-metrics { grid-template-columns: 1fr; }
   .portfolio-workspace .portfolio-insights-grid { grid-template-columns: 1fr; }
 }
+
+/* Dashboard multi-account performance charts */
+.dashboard-aggregate-curves { display:grid; gap:18px; }
+.dashboard-aggregate-curve { min-width:0; padding-top:12px; border-top:1px solid var(--border); }
+.dashboard-aggregate-curve-heading { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; align-items:baseline; margin-bottom:8px; }
+.dashboard-aggregate-curve-heading strong { color:var(--text-strong); font-size:12px; }
+.dashboard-aggregate-curve-heading span { color:var(--text-muted); font-size:11px; }
