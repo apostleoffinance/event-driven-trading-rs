@@ -6,11 +6,22 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum FeedState { Connecting, Available, Stale, Unavailable, Disabled }
+pub enum FeedState {
+    Connecting,
+    Available,
+    Stale,
+    Unavailable,
+    Disabled,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum FeedClassification { Demo, Live, Delayed, Synthetic }
+pub enum FeedClassification {
+    Demo,
+    Live,
+    Delayed,
+    Synthetic,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderCapabilities {
@@ -42,19 +53,40 @@ pub struct MarketQuote {
 
 impl MarketQuote {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.schema_version != 1 { return Err("unsupported schema version"); }
-        if self.provider.trim().is_empty() || self.instrument.trim().is_empty() || self.provider_symbol.trim().is_empty() {
+        if self.schema_version != 1 {
+            return Err("unsupported schema version");
+        }
+        if self.provider.trim().is_empty()
+            || self.instrument.trim().is_empty()
+            || self.provider_symbol.trim().is_empty()
+        {
             return Err("provider and instrument identity are required");
         }
-        if self.timestamp_ms <= 0 || self.received_at_ms <= 0 { return Err("quote timestamps must be positive"); }
-        if self.bid.is_none() && self.ask.is_none() { return Err("quote must contain bid or ask"); }
-        for value in [&self.bid, &self.ask].into_iter().flatten() {
-            if value.trim().is_empty() || value.parse::<rust_decimal::Decimal>().is_err() {
-                return Err("quote prices must be decimal strings");
-            }
+        if self.timestamp_ms <= 0 || self.received_at_ms <= 0 {
+            return Err("quote timestamps must be positive");
         }
-        if let (Some(bid), Some(ask)) = (&self.bid, &self.ask) {
-            if ask.parse::<rust_decimal::Decimal>().unwrap() < bid.parse::<rust_decimal::Decimal>().unwrap() {
+        if self.bid.is_none() && self.ask.is_none() {
+            return Err("quote must contain bid or ask");
+        }
+        let bid = self
+            .bid
+            .as_deref()
+            .map(|value| value.parse::<rust_decimal::Decimal>())
+            .transpose()
+            .map_err(|_| "quote prices must be decimal strings")?;
+        let ask = self
+            .ask
+            .as_deref()
+            .map(|value| value.parse::<rust_decimal::Decimal>())
+            .transpose()
+            .map_err(|_| "quote prices must be decimal strings")?;
+        if bid.is_some_and(|value| value <= rust_decimal::Decimal::ZERO)
+            || ask.is_some_and(|value| value <= rust_decimal::Decimal::ZERO)
+        {
+            return Err("quote prices must be positive");
+        }
+        if let (Some(bid), Some(ask)) = (bid, ask) {
+            if ask < bid {
                 return Err("ask must not be below bid");
             }
         }
@@ -65,20 +97,54 @@ impl MarketQuote {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     fn quote() -> MarketQuote {
-        MarketQuote { schema_version: 1, provider: "ctrader".into(), environment: "demo".into(),
-            instrument: "EURUSD".into(), provider_symbol: "EURUSD".into(), bid: Some("1.08000".into()),
-            ask: Some("1.08002".into()), timestamp_ms: 1_800_000_000_000, received_at_ms: 1_800_000_000_010,
-            classification: FeedClassification::Demo }
+        MarketQuote {
+            schema_version: 1,
+            provider: "ctrader".into(),
+            environment: "demo".into(),
+            instrument: "EURUSD".into(),
+            provider_symbol: "EURUSD".into(),
+            bid: Some("1.08000".into()),
+            ask: Some("1.08002".into()),
+            timestamp_ms: 1_800_000_000_000,
+            received_at_ms: 1_800_000_000_010,
+            classification: FeedClassification::Demo,
+        }
     }
-    #[test] fn accepts_decimal_string_quote() { assert!(quote().validate().is_ok()); }
-    #[test] fn rejects_invalid_schema_and_empty_quotes() {
-        let mut q = quote(); q.schema_version = 2; assert!(q.validate().is_err());
-        let mut q = quote(); q.bid = None; q.ask = None; assert!(q.validate().is_err());
+
+    #[test]
+    fn accepts_decimal_string_quote() {
+        assert!(quote().validate().is_ok());
     }
-    #[test] fn rejects_crossed_quote() { let mut q = quote(); q.ask = Some("1.07999".into()); assert!(q.validate().is_err()); }
-    #[test] fn serialises_price_as_string_and_classification() {
+
+    #[test]
+    fn rejects_invalid_schema_and_empty_quotes() {
+        let mut q = quote();
+        q.schema_version = 2;
+        assert!(q.validate().is_err());
+
+        let mut q = quote();
+        q.bid = None;
+        q.ask = None;
+        assert!(q.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_crossed_or_non_positive_quotes() {
+        let mut q = quote();
+        q.ask = Some("1.07999".into());
+        assert!(q.validate().is_err());
+
+        let mut q = quote();
+        q.bid = Some("0".into());
+        assert!(q.validate().is_err());
+    }
+
+    #[test]
+    fn serialises_price_as_string_and_classification() {
         let json = serde_json::to_value(quote()).unwrap();
-        assert_eq!(json["bid"], "1.08000"); assert_eq!(json["classification"], "demo");
+        assert_eq!(json["bid"], "1.08000");
+        assert_eq!(json["classification"], "demo");
     }
 }
