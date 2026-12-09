@@ -94,6 +94,14 @@ function MarketAnalysisChartInstance({ onRetry }: { onRetry: () => void }) {
   const selectedSymbol = instruments.data?.some(item => item.id === symbol) ? symbol : instruments.data?.[0]?.id ?? "";
   const selectedInstrument = instruments.data?.find(item => item.id === selectedSymbol);
   const selectedProvider = providerOverride ?? String(selectedInstrument?.default_provider ?? "biquote-live");
+  const ctraderHealth = useQuery({
+    queryKey: ["market-data", "ctrader-health"],
+    queryFn: () => marketDataApi.ctraderHealth(),
+    enabled: selectedProvider === "ctrader",
+    refetchInterval: 5_000,
+    refetchIntervalInBackground: false,
+    retry: 1,
+  });
   const candles = useQuery({
     queryKey: ["market-data", "analysis-candles", selectedSymbol, frame, selectedProvider],
     queryFn: () => marketDataApi.candles({ instrument: selectedSymbol, timeframe: frame, provider: selectedProvider, limit: 500 }),
@@ -108,7 +116,9 @@ function MarketAnalysisChartInstance({ onRetry }: { onRetry: () => void }) {
   const pricePrecision = precisionFor(selectedInstrument?.symbol ?? selectedInstrument?.name ?? selectedSymbol, chartData);
   const chartFailure = chartError;
   const loadingRegistry = providers.isLoading || instruments.isLoading;
-  const feedFreshness = String(candles.data?.freshness ?? "unknown").toLowerCase();
+  const feedFreshness = selectedProvider === "ctrader"
+    ? String(ctraderHealth.data?.state ?? "disconnected").toLowerCase()
+    : String(candles.data?.freshness ?? "unknown").toLowerCase();
 
   // Create the chart exactly once per mounted component. Data/precision changes update
   // existing series instead of destroying the chart and invalidating its references.
@@ -226,14 +236,16 @@ function MarketAnalysisChartInstance({ onRetry }: { onRetry: () => void }) {
     }
   }, [sl, tp, chartReady]);
 
-  const error = providers.error ?? instruments.error ?? candles.error;
+  const error = providers.error ?? instruments.error ?? candles.error ?? (selectedProvider === "ctrader" ? ctraderHealth.error : null);
   const fmt = (value: number | undefined) => value == null ? "—" : formatPrice(value);
   return (
     <section className="market-terminal">
       <header className="market-terminal-header">
         <div className="market-terminal-heading">
           <div><span className="market-eyebrow">MARKET DATA TERMINAL</span><h2>Market Analysis</h2></div>
-          <span className={`market-feed-status ${feedFreshness === "fresh" ? "is-live" : feedFreshness === "stale" ? "is-stale" : "is-neutral"}`}><i />{feedFreshness === "fresh" ? "Fresh feed" : feedFreshness === "stale" ? "Stale feed" : feedFreshness === "unknown" ? "Feed status unknown" : feedFreshness}</span>
+          <span className={`market-feed-status ${feedFreshness === "fresh" ? "is-live" : feedFreshness === "stale" ? "is-stale" : "is-neutral"}`}><i />{selectedProvider === "ctrader"
+            ? feedFreshness === "available" ? "cTrader demo · Connected" : feedFreshness === "stale" ? "cTrader demo · Stale" : "cTrader demo · Disconnected"
+            : feedFreshness === "fresh" ? "Fresh feed" : feedFreshness === "stale" ? "Stale feed" : feedFreshness === "unknown" ? "Feed status unknown" : feedFreshness}</span>
         </div>
         <div className="market-controls">
           <label><span>Instrument</span><select value={selectedSymbol} onChange={e => { setProviderOverride(null); setSymbol(e.target.value); }} disabled={instruments.isLoading || !instruments.data?.length}>
