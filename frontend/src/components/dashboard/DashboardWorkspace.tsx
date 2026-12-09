@@ -22,6 +22,7 @@ const WIDGETS: { key: WidgetKey; label: string }[] = [
 ];
 const DEFAULT_VISIBLE: WidgetKey[] = ["performance", "risk", "execution", "positions", "activity", "orders"];
 const LAYOUTS_KEY = "edgenest.dashboard.layouts.v1";
+const ALLOCATION_COLORS = ["#38A8D9","#18B77A","#F59E0B","#8B7CF6","#E46F76","#4F9D91"];
 
 function dateRange(period: Period): { from?: string; to?: string } {
   const to = new Date();
@@ -188,6 +189,8 @@ export function DashboardWorkspace({
   const deleteLayout = () => { if (!selectedLayout) return; persistLayouts(layouts.filter(x => x.id !== selectedLayout)); setSelectedLayout(""); setLayoutMessage("Layout deleted."); };
   const executionConnected = executionAccounts.length > 0;
   const selectedExecutionAccount = selectedPortfolioAccount === "all" ? null : executionAccounts.find(account => account.id === selectedPortfolioAccount) ?? null;
+  const allocationAccounts = selectedExecutionAccount ? [selectedExecutionAccount] : executionAccounts;
+  const allocationTotal = allocationAccounts.reduce((sum,account)=>sum+Math.max(0,finite(account.equity)),0);
   const displayedPortfolioEquity = selectedExecutionAccount?.equity ?? (selectedPortfolioAccount === "all" ? portfolio?.totalEquity ?? null : null);
   const dailyUtil = risk?.dailyLossLimitPct && risk.dailyLossLimitPct > 0 ? Math.min(100, Math.max(0, risk.dailyLossPct / risk.dailyLossLimitPct * 100)) : null;
   const drawdownUtil = risk?.maxDrawdownLimitPct && risk.maxDrawdownLimitPct > 0 ? Math.min(100, Math.max(0, risk.maxDrawdownPct / risk.maxDrawdownLimitPct * 100)) : null;
@@ -248,6 +251,24 @@ export function DashboardWorkspace({
       <article className="panel dashboard-kpi"><span>MAX DRAWDOWN</span><strong>{totals.maxDrawdown == null ? "—" : showMoney(totals.maxDrawdown, commonCurrency || "USD")}</strong><small>{totals.maxDrawdown == null ? "Unavailable across mixed currencies" : "Largest reported realized drawdown"}</small></article>
       <article className="panel dashboard-kpi"><span>EXPECTANCY / TRADE</span><strong>{totals.complete && commonCurrency && totals.trades ? showMoney(ready.reduce((sum, item) => sum + finite(item.expectancy) * item.trade_count, 0) / totals.trades, commonCurrency) : "—"}</strong><small>Average realised result per closed trade</small></article>
       <article className="panel dashboard-kpi"><span>AVERAGE R</span><strong>{selectedAccountData?.average_r == null ? "—" : Number(selectedAccountData.average_r).toFixed(2) + "R"}</strong><small>{selectedAccountData ? "Selected Journal account" : "Select one account for R-multiple statistics"}</small></article>
+      <article className="panel dashboard-kpi dashboard-allocation-kpi">
+        <div className="dashboard-allocation-heading"><span>PORTFOLIO ALLOCATION</span><small>{allocationAccounts.length} account{allocationAccounts.length===1?"":"s"}</small></div>
+        {allocationTotal > 0 ? <div className="dashboard-allocation-content">
+          <div className="dashboard-allocation-donut" role="img" aria-label={allocationAccounts.map((account,index)=>`${account.name}: ${(finite(account.equity)/allocationTotal*100).toFixed(1)} percent`).join(", ")}>
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <circle cx="50" cy="50" r="38" fill="none" stroke="var(--bg-3)" strokeWidth="12"/>
+              {allocationAccounts.map((account,index)=>{
+                const amount=Math.max(0,finite(account.equity));
+                const segment=amount/allocationTotal*238.76;
+                const offset=-allocationAccounts.slice(0,index).reduce((sum,item)=>sum+Math.max(0,finite(item.equity))/allocationTotal*238.76,0);
+                return <circle key={account.id} cx="50" cy="50" r="38" fill="none" stroke={ALLOCATION_COLORS[index%ALLOCATION_COLORS.length]} strokeWidth="12" strokeDasharray={`${segment} 238.76`} strokeDashoffset={offset} transform="rotate(-90 50 50)"/>;
+              })}
+            </svg>
+            <div><strong>{showMoney(allocationTotal)}</strong><small>Total equity</small></div>
+          </div>
+          <div className="dashboard-allocation-legend">{allocationAccounts.slice(0,4).map((account,index)=><div key={account.id}><i style={{background:ALLOCATION_COLORS[index%ALLOCATION_COLORS.length]}}/><span title={account.name}>{account.name}</span><strong>{(finite(account.equity)/allocationTotal*100).toFixed(1)}%</strong></div>)}{allocationAccounts.length>4?<small>+{allocationAccounts.length-4} more accounts</small>:null}</div>
+        </div> : <div className="dashboard-allocation-empty">{executionConnected?"No positive equity values to allocate":"Connect or create a Paper Account to view allocation."}</div>}
+      </article>
     </section>
 
     {isVisible("performance") ? <section className={"dashboard-main-grid"+(!isVisible("risk")?" single":"")}>
