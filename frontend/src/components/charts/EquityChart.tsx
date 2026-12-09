@@ -2,7 +2,6 @@
 
 import dynamic from "next/dynamic";
 import { useMemo } from "react";
-import { useTheme } from "@/features/theme/ThemeProvider";
 import { formatMoney, formatNumber, moneyToNumber } from "@/lib/format";
 import type { EquityPoint } from "@/types/domain";
 import { usePerformanceDisplay } from "@/features/performance/PerformanceDisplayProvider";
@@ -18,7 +17,6 @@ function readCssVar(name: string, fallback: string): string {
 }
 
 export function EquityChart({ series }: { series: EquityPoint[] }) {
-  const { theme } = useTheme();
   const { mode } = usePerformanceDisplay();
 
   const option = useMemo(() => {
@@ -92,7 +90,7 @@ export function EquityChart({ series }: { series: EquityPoint[] }) {
         },
       ],
     };
-  }, [series, theme, mode]);
+  }, [series, mode]);
 
   return (
     <ReactECharts
