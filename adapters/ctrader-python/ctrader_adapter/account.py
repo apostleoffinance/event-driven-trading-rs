@@ -12,7 +12,7 @@ def _scaled_money(value: int, digits: int) -> str:
 def account_snapshot(trader: Any) -> dict[str, Any]:
     """Normalise only fields actually supplied by ProtoOATrader; no inferred equity."""
     account_id = int(trader.ctidTraderAccountId)
-    digits = int(getattr(trader, "moneyDigits", 2))
+    if hasattr(trader, "HasField") and not trader.HasField("moneyDigits"):\n        raise ValueError("cTrader account response omitted moneyDigits; refusing to guess balance precision")\n    digits = int(getattr(trader, "moneyDigits", 0))
     if account_id <= 0: raise ValueError("invalid cTrader account identity")
     result = {
         "account_id": str(account_id),
