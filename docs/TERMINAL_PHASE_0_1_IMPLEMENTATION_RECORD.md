@@ -69,3 +69,23 @@
 - [ ] Disconnect, stale feed, rate-limit, refresh and restart recovery verified.
 
 A test is only marked complete when its result is observed. Credentials and external account availability are explicit prerequisites, not simulated acceptance.
+
+
+## Phase 1 integration slice — managed worker and Rust ingestion
+
+Implemented on `feat/ctrader-managed-worker-rust-ingestion`:
+
+- AES-256-GCM encrypted token store with atomic replacement and private file permissions.
+- Operator-run OAuth bootstrap command; OAuth state is checked before code exchange.
+- Managed worker entry point and container image, isolated from Next.js and Tokio.
+- Bounded asynchronous HTTPS event transport with bearer authentication, retry and fail-closed backpressure.
+- Rust cTrader event ingestion endpoint, demo/read-only/schema validation, in-memory candle/quote read model, candle provider registration and feed health/freshness.
+- Existing provider-neutral candle API can serve cTrader M1 history once events arrive.
+- Chart UI can display cTrader demo connection/freshness status using the feed-health endpoint.
+
+Operational constraints:
+- Worker starts only after encrypted OAuth token bootstrap.
+- The initial auto-subscription list is EURUSD, GBPUSD and XAUUSD; M1 history/live bars and quote subscriptions only.
+- Account-scoped quote API is service-token protected. It is not safe to call from the browser; customer-authenticated quote delivery remains a separate authorization task.
+- The current Rust read model is in-memory. It is appropriate for the first demo vertical slice but not durable production market-data storage.
+- No real cTrader credentials or demo account were available to this implementation session; no authenticated handshake or live feed smoke test is claimed.

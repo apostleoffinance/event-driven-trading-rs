@@ -95,6 +95,7 @@ pub enum AssetClass {
     Forex,
     CryptoSpot,
     CryptoPerpetual,
+    Commodity,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -107,6 +108,8 @@ pub enum ProviderId {
     Mt5Bridge,
     #[serde(rename = "biquote-live")]
     BiQuote,
+    #[serde(rename = "ctrader")]
+    CTrader,
 }
 
 impl ProviderId {
@@ -116,6 +119,7 @@ impl ProviderId {
             ProviderId::BinancePublic => "binance-public",
             ProviderId::Mt5Bridge => "mt5-bridge",
             ProviderId::BiQuote => "biquote-live",
+            ProviderId::CTrader => "ctrader",
         }
     }
 }
@@ -135,12 +139,13 @@ impl FromStr for ProviderId {
             ProviderId::BinancePublic,
             ProviderId::Mt5Bridge,
             ProviderId::BiQuote,
+            ProviderId::CTrader,
         ]
         .into_iter()
         .find(|p| p.as_str().eq_ignore_ascii_case(s.trim()))
         .ok_or_else(|| {
             format!(
-                "unknown provider '{s}'; expected demo, binance-public, mt5-bridge or biquote-live"
+                "unknown provider '{s}'; expected demo, binance-public, mt5-bridge, biquote-live or ctrader"
             )
         })
     }

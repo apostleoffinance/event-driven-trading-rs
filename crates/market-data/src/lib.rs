@@ -15,3 +15,5 @@ pub mod providers;
 pub mod service;
 pub mod stream;
 pub mod validation;
+
+pub mod ctrader;

@@ -13,6 +13,7 @@ pub struct Config {
     pub request_timeout: Duration,
     pub cors_origins: Vec<String>,
     pub mt5: Mt5Config,
+    pub ctrader_ingest_token: Option<String>,
 }
 
 /// Optional MT5 latest-quote settings. Absent or partial configuration does
@@ -127,6 +128,8 @@ impl Config {
             stale_after_seconds,
         };
 
+        let ctrader_ingest_token = non_empty("CTRADER_INGEST_TOKEN");
+
         Ok(Self {
             bind,
             binance_enabled,
@@ -136,6 +139,7 @@ impl Config {
             request_timeout: Duration::from_millis(timeout_ms),
             cors_origins,
             mt5,
+            ctrader_ingest_token,
         })
     }
 

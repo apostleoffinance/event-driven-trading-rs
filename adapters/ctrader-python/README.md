@@ -68,3 +68,44 @@ The account scope is view-only. Do not request the `trading` scope for this conn
 - [Historical and live symbol data](https://help.ctrader.com/open-api/symbol-data/)
 - [EdgeNest cTrader integration journey](../../docs/CTRADER_INTEGRATION_JOURNEY.md)
 - [Advanced terminal implementation plan](../../docs/EDGENEST_ADVANCED_TERMINAL_IMPLEMENTATION_PLAN.md)
+
+
+## Managed worker runtime (Phase 1 integration)
+
+The worker is a separate container/process. It never runs inside Next.js or the Rust Tokio runtime.
+
+### Required runtime secrets and settings
+
+- `CTRADER_ENV=demo`
+- `CTRADER_CLIENT_ID`, `CTRADER_CLIENT_SECRET`, `CTRADER_REDIRECT_URI`
+- `CTRADER_ACCOUNT_ID` (the authorised demo account only)
+- `CTRADER_TOKEN_KEY`: URL-safe base64 encoding of exactly 32 random bytes (AES-256-GCM key; inject from a secret manager)
+- `CTRADER_TOKEN_FILE`: encrypted token file path; defaults to `/var/lib/edgenest/ctrader/tokens.enc`
+- `CTRADER_RUST_INGEST_URL`: HTTPS URL of the market-data service
+- `CTRADER_INGEST_TOKEN`: high-entropy service-to-service bearer secret; inject independently into worker and Rust API
+
+Generate a key outside the repository, for example with Python's `secrets.token_bytes(32)` and URL-safe base64 encoding. Never commit it or print it in build logs.
+
+### Bootstrap and run
+
+1. Build the container from this directory.
+2. Mount a persistent, private volume at `/var/lib/edgenest/ctrader`.
+3. Inject the secrets above through the deployment platform's secret manager.
+4. Run `edgenest-ctrader-token-bootstrap` once in an operator-controlled session. It prints the OAuth URL, validates the returned state, accepts the authorisation code through hidden input, exchanges it and writes only AES-256-GCM encrypted tokens.
+5. Start `edgenest-ctrader-worker`.
+
+The worker refreshes tokens before expiry, persists each rotated token atomically with mode 0600, handles token invalidation, and sends only versioned event envelopes to Rust over HTTPS. The bounded queue applies backpressure; delivery failure stops the transport and causes the supervisor to restart rather than silently accepting a dropped feed.
+
+The initial auto-subscription set is intentionally limited to EURUSD, GBPUSD and XAUUSD: account snapshot, symbol metadata, historical M1 candles for the recent seven-day window, live quotes and M1 updates. Extend the watchlist only after verifying broker symbol names and request budgets.
+
+### Rust market-data service
+
+Set `CTRADER_INGEST_TOKEN` on the market-data API. The worker posts to:
+
+- `POST /internal/v1/market-data/ctrader/events` — bearer-authenticated, demo-only event ingestion.
+- `GET /api/v1/market-data/ctrader/health` — public feed state, age and stale threshold (does not disclose account ID).
+- `GET /api/v1/market-data/ctrader/quote?account_id=...&instrument=...` — bearer-authenticated account-scoped latest quote.
+
+The cTrader candle provider is registered as `ctrader` and is selectable only when the provider registry reports it available after receiving a fresh authenticated event. Historical chart candles are served through the existing provider-neutral `GET /api/v1/market-data/candles?provider=ctrader` route.
+
+**Deployment boundary:** configure the Rust service's ingest token and the worker's matching token using encrypted platform secrets. The account-scoped quote route is protected by that service token and must not be exposed through a browser-side shared-secret call. User-authenticated quote streaming is a separate API authorization task before any per-customer quote can be exposed to the frontend.

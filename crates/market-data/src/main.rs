@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use market_data::config::Config;
+use market_data::ctrader::{CTraderMarketData, CTraderProvider};
 use market_data::http::router_with_mt5;
 use market_data::mt5_latest::{Mt5LatestService, Mt5Scope, Mt5SnapshotSource, PgMt5SnapshotSource};
 use market_data::providers::binance::{BinanceConfig, BinanceProvider, ReqwestHttp};
@@ -44,12 +45,14 @@ async fn main() {
         ReqwestHttp::new().expect("failed to build BiQuote HTTP client"),
     );
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let ctrader_data = CTraderMarketData::new(std::time::Duration::from_secs(15));
     let service = Arc::new(MarketDataService::new(
         vec![
             Arc::new(DemoProvider),
             Arc::new(Mt5Provider),
             Arc::new(binance),
             Arc::new(biquote),
+            Arc::new(CTraderProvider::new(ctrader_data.clone())),
         ],
         ServiceConfig::default(),
         clock.clone(),
@@ -90,7 +93,8 @@ async fn main() {
     tracing::info!(addr = %config.bind, binance_enabled = config.binance_enabled, biquote_enabled = config.biquote_enabled, mt5_configured, "market-data API listening (read-only)");
     axum::serve(
         listener,
-        router_with_mt5(service, Arc::new(mt5), &config.cors_origins),
+        router_with_mt5(service, Arc::new(mt5), &config.cors_origins)
+            .merge(market_data::ctrader::http::router(ctrader_data, config.ctrader_ingest_token.unwrap_or_default())),
     )
     .with_graceful_shutdown(async {
         let _ = tokio::signal::ctrl_c().await;

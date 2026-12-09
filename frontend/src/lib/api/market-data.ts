@@ -28,6 +28,7 @@ export type FxConversionResponse = {
   freshness:string; age_seconds:number|null; timestamp:string|null; assumed:boolean; stale_allowed:boolean; disclaimer:string;
 };
 export type Candle = { timestamp_ms: number; open: number; high: number; low: number; close: number; volume?: number };
+export type CTraderFeedHealth = { provider: string; state: "available" | "stale" | "disconnected"; environment: "demo"; last_event_at_ms: number | null; age_ms: number | null; stale_after_ms: number; detail?: string | null };
 export type CandleResponse = { candles: Candle[]; count?: number; classification?: string; last_updated_at?: string; freshness?: unknown; [key: string]: unknown };
 
 export const marketDataApi = {
@@ -49,5 +50,6 @@ export const marketDataApi = {
     if(input.allow_stale)params.set("allow_stale","true");
     return apiRequest<FxConversionResponse>(`/api/v1/market-data/fx/convert?${params.toString()}`,{auth:false,service:"market-data"});
   },
+  async ctraderHealth() { requireApiMode(); return apiRequest<CTraderFeedHealth>("/api/v1/market-data/ctrader/health", { auth: false, service: "market-data" }); },
   async mt5Latest() { requireApiMode(); return apiRequest<unknown>("/api/v1/market-data/mt5/latest", { auth: false, service: "market-data" }); },
 };
