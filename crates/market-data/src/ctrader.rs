@@ -51,7 +51,7 @@ impl CTraderMarketData {
    "account.snapshot"|"instrument.snapshot"=>{},
    _=>return Err("unsupported cTrader event type".into())
   }
-  s.account_id=Some(e.account_id);s.last_event=Some(now_ms);s.connected=true;s.detail=None;Ok(())
+  s.account_id=Some(e.account_id);if e.event_type=="market.quote" || e.event_type=="market.candle" {s.last_event=Some(now_ms);s.connected=true;}s.detail=None;Ok(())
  }
  pub async fn health(&self,now_ms:i64)->FeedHealth{
   let s=self.state.read().expect("cTrader state lock poisoned");let age=s.last_event.map(|t|(now_ms-t).max(0));let stale=self.stale_after.as_millis() as i64;
