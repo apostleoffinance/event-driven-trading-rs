@@ -10,7 +10,7 @@ import { PortfolioBreakdown } from "@/components/portfolio/PortfolioBreakdown";
 
 import { formatPerformanceValue, usePerformanceDisplay } from "@/features/performance/PerformanceDisplayProvider";
 import { getRepositories } from "@/lib/repositories";
-import type { EquityPoint, PortfolioSnapshot } from "@/types/domain";
+import type { EquityPoint, PortfolioSnapshot, Position } from "@/types/domain";
 import { journalApi, type JournalTrade } from "@/lib/api/journal";
 
 type JournalPortfolioAccount = {
@@ -39,6 +39,7 @@ const amount = (value: string | null | undefined) => {
 export default function PortfolioPage() {
   const { mode: performanceMode } = usePerformanceDisplay();
   const [brokerPortfolio, setBrokerPortfolio] = useState<PortfolioSnapshot | null>(null);
+  const [brokerPositions, setBrokerPositions] = useState<Position[]>([]);
   const [brokerError, setBrokerError] = useState<string | null>(null);
   const [journalAccounts, setJournalAccounts] = useState<JournalPortfolioAccount[]>([]);
   const [journalTrades, setJournalTrades] = useState<JournalTrade[]>([]);
@@ -48,8 +49,8 @@ export default function PortfolioPage() {
 
   useEffect(() => {
     let active = true;
-    getRepositories().portfolio.getSnapshot()
-      .then((snapshot) => { if (active) setBrokerPortfolio(snapshot); })
+    Promise.all([getRepositories().portfolio.getSnapshot(), getRepositories().positions.listPositions()])
+      .then(([snapshot, positions]) => { if (active) { setBrokerPortfolio(snapshot); setBrokerPositions(positions); } })
       .catch((error: unknown) => { if (active) setBrokerError(error instanceof Error ? error.message : "Trading portfolio is unavailable."); })
       .finally(() => { if (active) setBrokerLoading(false); });
 
@@ -127,6 +128,11 @@ export default function PortfolioPage() {
     return Array.from(totals, ([strategyId, pnl]) => ({ strategyId, pnl: pnl.toFixed(2) }));
   }, [closedTrades]);
 
+  const linkedJournalAccountIds = useMemo(() => new Set(journalAccounts.filter(account => account.linked_trading_account_id).map(account => account.account_id)), [journalAccounts]);
+  // The Journal is the unified activity ledger. Broker-imported trades on linked accounts are represented by live broker positions, so only manual Journal trades (and trades in Journal-only accounts) are added here.
+  const journalOpenTrades = useMemo(() => journalTrades.filter(trade => trade.status.toLowerCase() === "open" && (trade.source === "manual" || !linkedJournalAccountIds.has(trade.journal_account_id))), [journalTrades, linkedJournalAccountIds]);
+  const brokerOpenPositions = brokerPositions.length;
+  const totalOpenPositions = brokerOpenPositions + journalOpenTrades.length;
   const hasBrokerEquity = brokerPortfolio !== null && amount(brokerPortfolio.totalEquity) > 0;
   const useJournalFallback = !hasBrokerEquity && journalAccounts.length > 0 && singleCurrency;
   const p = brokerPortfolio ?? emptyPortfolio;
@@ -192,7 +198,10 @@ export default function PortfolioPage() {
         strategies={pnlByStrategy.map(row => ({ key: row.strategyId, pnl: row.pnl }))}
         instruments={pnlByInstrument.map(row => ({ key: row.instrumentId, pnl: row.pnl }))}
         currency={currency ?? "USD"}
-        exposureAvailable={!useJournalFallback && brokerPortfolio !== null}
+        exposureAvailable={brokerPortfolio !== null}
+        openPositions={totalOpenPositions}
+        brokerOpenPositions={brokerOpenPositions}
+        journalOpenPositions={journalOpenTrades.length}
         grossExposure={p.grossExposure}
         netExposure={p.netExposure}
         exposurePct={p.exposurePct}
