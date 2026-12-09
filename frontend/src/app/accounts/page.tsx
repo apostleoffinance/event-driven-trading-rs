@@ -37,6 +37,19 @@ export default function AccountsPage() {
   });
 
   const featuredAccount = data.find((account)=>account.id===selectedExecutionAccountId) ?? data[0];
+  const decommissionMutation = useMutation({
+    mutationFn: (input: {id:string;confirmationName:string;reason:string}) => apiRequest<void>(`/api/v1/trading/accounts/${encodeURIComponent(input.id)}/decommission`, { method:'DELETE', service:'trading', body:JSON.stringify({confirmation_name:input.confirmationName,reason:input.reason}) }),
+    onSuccess: async () => { await queryClient.invalidateQueries({queryKey:['accounts']}); await queryClient.invalidateQueries({queryKey:['portfolio']}); await queryClient.invalidateQueries({queryKey:['positions']}); await queryClient.invalidateQueries({queryKey:['orders']}); setSelectedExecutionAccountId(''); }
+  });
+  const confirmExecutionAccountRemoval = () => {
+    if (!featuredAccount) return;
+    const confirmationName = window.prompt('Type the exact account name to remove it from this workspace. Open positions, pending orders, active strategies and broker links must be cleared first. History is retained.\n\n' + featuredAccount.name);
+    if (confirmationName === null) return;
+    if (confirmationName !== featuredAccount.name) { window.alert('Account name did not match. Nothing was changed.'); return; }
+    const reason = window.prompt('Reason for removing this trading account:');
+    if (reason === null) return;
+    decommissionMutation.mutate({id:featuredAccount.id,confirmationName,reason});
+  };
 
   return (
     <div className="accounts-workspace">
@@ -61,7 +74,7 @@ export default function AccountsPage() {
         </section>
       ) : null}
       <section className="panel accounts-picker-panel" aria-label="Execution account selector">
-        <div className="accounts-picker-heading"><div><span className="metric-label">EXECUTION ACCOUNTS</span><p className="metric-sub">Choose an account to view its snapshot above.</p></div><label className="accounts-select-wrap"><span className="sr-only">Select execution account</span><select className="input accounts-select" value={featuredAccount?.id ?? ""} disabled={!data.length} onChange={(event)=>setSelectedExecutionAccountId(event.target.value)}><option value="" disabled>Select an account</option>{data.map((account)=><option key={account.id} value={account.id}>{account.name} · {account.venueName}</option>)}</select><ChevronDown size={15} aria-hidden="true"/></label></div>
+        <div className="accounts-picker-heading"><div><span className="metric-label">EXECUTION ACCOUNTS</span><p className="metric-sub">Choose an account to view its snapshot above.</p></div><div className="accounts-execution-actions"><label className="accounts-select-wrap"><span className="sr-only">Select execution account</span><select className="input accounts-select" value={featuredAccount?.id ?? ""} disabled={!data.length} onChange={(event)=>setSelectedExecutionAccountId(event.target.value)}><option value="" disabled>Select an account</option>{data.map((account)=><option key={account.id} value={account.id}>{account.name} · {account.venueName}</option>)}</select><ChevronDown size={15} aria-hidden="true"/></label><button type="button" className="icon-button danger-icon-button" title="Remove selected trading account" aria-label="Remove selected trading account" disabled={!featuredAccount || decommissionMutation.isPending} onClick={confirmExecutionAccountRemoval}><Trash2 size={16}/></button></div></div>
         {isLoading ? <div className="loading">Loading trading accounts…</div> : isError ? <div className="error" role="alert">{(error as Error).message ?? "Failed to load trading accounts."}</div> : data.length===0 ? <p className="metric-sub">No execution accounts are available in this workspace yet. You can create a Paper Account, or ask your organization owner to check whether an existing account has been assigned to this workspace.</p> : <div className="accounts-picker-meta"><span>{data.length} account{data.length===1?"":"s"} available</span><span>{featuredAccount?.environment ?? "—"} environment</span><span>{featuredAccount?.status ?? "—"}</span></div>}
       </section>
       <section className="panel accounts-journal-panel" style={{ marginTop: 14 }}>
