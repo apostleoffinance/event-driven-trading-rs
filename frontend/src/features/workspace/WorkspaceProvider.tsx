@@ -25,6 +25,7 @@ type WorkspaceContextValue = {
   refreshWorkspaces: () => Promise<void>;
 };
 const STORAGE_KEY = "edgenest.workspace.active.v1";
+const storageKeyFor = (organizationId: string) => `${STORAGE_KEY}:${organizationId}`;
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
@@ -36,14 +37,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   const refreshWorkspaces = useCallback(async () => {
-    if (!activeOrganizationId || !hasSession()) {
+    if (!activeOrganizationId) return;
+    if (!hasSession()) {
       setWorkspaces([]);
       setActiveWorkspaceId(null);
-      if (typeof window !== "undefined") window.sessionStorage.removeItem(STORAGE_KEY);
       return;
     }
-    setWorkspaces([]);
-    setActiveWorkspaceId(null);
+    const storageKey = storageKeyFor(activeOrganizationId);
     setLoading(true);
     setError(null);
     try {
@@ -53,18 +53,18 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       );
       const available = (response.data ?? []).filter((workspace) => workspace.status === "ACTIVE");
       setWorkspaces(available);
-      const stored = window.sessionStorage.getItem(STORAGE_KEY);
+      const stored = window.localStorage.getItem(storageKey);
       const selected = stored && available.some((workspace) => workspace.id === stored)
         ? stored
         : available.length === 1 ? available[0].id : null;
       setActiveWorkspaceId(selected);
-      if (selected) window.sessionStorage.setItem(STORAGE_KEY, selected);
-      else window.sessionStorage.removeItem(STORAGE_KEY);
+      if (selected) window.localStorage.setItem(storageKey, selected);
+      else window.localStorage.removeItem(storageKey);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to load accessible workspaces.");
       setWorkspaces([]);
       setActiveWorkspaceId(null);
-      window.sessionStorage.removeItem(STORAGE_KEY);
+      // Preserve the last selection after transient API failures so retry can restore it.
     } finally {
       setLoading(false);
     }
@@ -72,16 +72,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (hasSession() && activeOrganizationId) void refreshWorkspaces();
-    else {
+    else if (!hasSession()) {
       setWorkspaces([]);
       setActiveWorkspaceId(null);
-      if (typeof window !== "undefined") window.sessionStorage.removeItem(STORAGE_KEY);
     }
   }, [activeOrganizationId, refreshWorkspaces]);
 
   const selectWorkspace = useCallback((id: string) => {
     if (!workspaces.some((workspace) => workspace.id === id) || id === activeWorkspaceId) return;
-    window.sessionStorage.setItem(STORAGE_KEY, id);
+    const organizationId = workspaces.find((workspace) => workspace.id === id)?.organizationId;
+    if (!organizationId) return;
+    window.localStorage.setItem(storageKeyFor(organizationId), id);
     setActiveWorkspaceId(id);
     queryClient.clear();
   }, [activeWorkspaceId, workspaces, queryClient]);

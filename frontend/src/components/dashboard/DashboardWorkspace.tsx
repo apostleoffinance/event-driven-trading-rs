@@ -119,6 +119,58 @@ export function DashboardWorkspace({
       maxDrawdown: complete && commonCurrency && trades > 0 ? Math.max(0, ...ready.map(x => Math.abs(finite(x.max_drawdown)))) : null };
   })();
   const selectedAccountData = activeAccounts.length === 1 ? activeQueryResults[0]?.data : null;
+  const aggregateCurves = useMemo(() => {
+    const groups = new Map<string, { accounts: { id: string; balance: number; analytics: JournalAnalytics }[] }>();
+    activeAccounts.forEach((account, index) => {
+      const analytics = activeQueryResults[index]?.data as JournalAnalytics | undefined;
+      if (!analytics) return;
+      const currency = account.currency.toUpperCase();
+      const group = groups.get(currency) ?? { accounts: [] };
+      group.accounts.push({ id: account.id, balance: finite(account.initial_balance), analytics });
+      groups.set(currency, group);
+    });
+
+    return [...groups.entries()].map(([currency, group]) => {
+      const latestEquity = new Map(group.accounts.map(account => [account.id, account.balance]));
+      const startingBalance = group.accounts.reduce((sum, account) => sum + account.balance, 0);
+      const events = group.accounts.flatMap(account => account.analytics.equity_curve.map(point => ({
+        accountId: account.id,
+        closed_at: point.closed_at,
+        trade_id: point.trade_id,
+        realizedPnl: finite(point.net_pnl),
+      }))).sort((a,b) => a.closed_at.localeCompare(b.closed_at));
+
+      let cumulativePnl = 0;
+      let peakPnl = 0;
+      const equity_curve = events.map(event => {
+        const nextEquity = (latestEquity.get(event.accountId) ?? 0) + event.realizedPnl;
+        latestEquity.set(event.accountId, nextEquity);
+        const combinedEquity = [...latestEquity.values()].reduce((sum,value)=>sum+value,0);
+        cumulativePnl = combinedEquity - startingBalance;
+        peakPnl = Math.max(peakPnl, cumulativePnl);
+        return {
+          trade_id: event.trade_id,
+          closed_at: event.closed_at,
+          net_pnl: String(event.realizedPnl),
+          equity: String(cumulativePnl),
+          drawdown: String(Math.max(0, peakPnl - cumulativePnl)),
+        };
+      });
+
+      const openingPoint = {
+        trade_id: "aggregate-opening",
+        closed_at: "0000-01-01T00:00:00.000Z",
+        net_pnl: "0",
+        equity: "0",
+        drawdown: "0",
+      };
+      return {
+        currency,
+        startingBalance,
+        analytics: { ...group.accounts[0].analytics, equity_curve: [openingPoint, ...equity_curve] } as JournalAnalytics,
+      };
+    });
+  }, [activeAccounts, activeQueryResults]);
   const isVisible = (key: WidgetKey) => visible.includes(key);
   const toggleWidget = (key: WidgetKey) => setVisible(current => current.includes(key) ? current.filter(x => x !== key) : [...current, key]);
   const persistLayouts = (next: SavedLayout[]) => { setLayouts(next); try { window.localStorage.setItem(LAYOUTS_KEY, JSON.stringify(next)); } catch { setLayoutMessage("Could not save layouts in this browser."); } };
@@ -198,10 +250,11 @@ export function DashboardWorkspace({
         <div className="dashboard-panel-heading"><div><h2>Performance overview</h2><p>{selectedAccountData ? activeAccounts[0]?.name + " · " + (range.from ? range.from + " to " + range.to : "All time") : "All Accounts selected · choose one account above to inspect its equity curve."}</p></div><Link href="/analytics" className="dashboard-text-link">Open Analytics Lab ↗</Link></div>
         {activeQueryResults.some(q=>q?.isLoading) ? <div className="dashboard-chart-empty">Calculating Journal performance…</div> :
           selectedAccountData && selectedAccountData.equity_curve.length ? <JournalEquityCurve analytics={selectedAccountData} currency={activeAccounts[0]?.currency || "USD"} startingBalance={Number(activeAccounts[0]?.initial_balance||0)}/> :
+          activeAccounts.length > 1 && activeQueryResults.every(query=>Boolean(query?.data)) && aggregateCurves.length ? <div className="dashboard-aggregate-curves">{aggregateCurves.map(group => <section key={group.currency} className="dashboard-aggregate-curve"><div className="dashboard-aggregate-curve-heading"><strong>{group.currency} · Combined account performance</strong><span>{activeAccounts.filter(account=>account.currency.toUpperCase()===group.currency).length} accounts · opening balance {showMoney(group.startingBalance,group.currency)}</span></div>{group.analytics.equity_curve.length ? <JournalEquityCurve analytics={group.analytics} currency={group.currency} startingBalance={group.startingBalance}/> : <div className="dashboard-chart-empty">No closed-trade equity history for this currency group.</div>}</section>)}</div> :
           <div className="dashboard-chart-empty dashboard-all-accounts-state">
             <span className="dashboard-insight-mark" aria-hidden="true">↗</span>
-            <strong>{activeAccounts.length === 0 ? "Your trading history starts here" : activeAccounts.length > 1 ? "All accounts overview" : "No equity history for this period"}</strong>
-            <span>{activeAccounts.length === 0 ? "Create or import a Journal account to start tracking your performance." : activeAccounts.length > 1 ? "Your summary metrics reflect every selected account. Choose one account from the selector above to inspect its individual equity curve. Separate account currencies are never combined into a misleading chart." : "Record or import closed trades to build your performance history."}</span>
+            <strong>{activeAccounts.length === 0 ? "Your trading history starts here" : "No equity history for this period"}</strong>
+            <span>{activeAccounts.length === 0 ? "Create or import a Journal account to start tracking your performance." : "Record or import closed trades to build your performance history."}</span>
             {activeAccounts.length === 0 ? <Link href="/journal" className="btn primary">Create Journal account</Link> : null}
           </div>}
       </article>
