@@ -3779,3 +3779,21 @@ h1, h2, h3, h4 { font-family: var(--font-sans); font-weight: 500; }
 @media(max-width:1200px){.dashboard-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:900px){.dashboard-main-grid{grid-template-columns:1fr}.dashboard-performance,.dashboard-risk{min-height:unset}}
 @media(max-width:620px){.dashboard-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-allocation-content{grid-template-columns:1fr}.dashboard-allocation-donut{max-width:100px}.dashboard-allocation-legend{width:100%}}
+
+
+/* Portfolio visual consistency fixes: one blue icon accent and no exposure slash decoration. */
+.portfolio-workspace .portfolio-exposure-banner::after {
+  display: none !important;
+  content: none !important;
+}
+.portfolio-workspace svg {
+  color: #31a9dc;
+}
+.portfolio-workspace .portfolio-exposure-mark,
+.portfolio-workspace .portfolio-insight-icon,
+.portfolio-workspace .portfolio-insight-icon--orange,
+.portfolio-workspace .portfolio-insight-icon--blue {
+  color: #31a9dc !important;
+  border-color: rgba(49,169,220,.35) !important;
+  background: linear-gradient(145deg,rgba(49,169,220,.16),rgba(49,169,220,.035)) !important;
+}
