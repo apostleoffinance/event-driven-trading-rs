@@ -347,6 +347,113 @@ pub async fn account(
     }
 }
 
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecommissionAccountRequest {
+    pub confirmation_name: String,
+    pub reason: String,
+}
+
+/// Decommission an account from the active organization/workspace without
+/// destroying its financial or execution history. Safety checks run inside a
+/// transaction; broker-bound accounts must be unlinked first.
+pub async fn decommission_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<DecommissionAccountRequest>,
+) -> Response {
+    let principal = match crate::organizations_api::authorize(
+        &state, &headers, crate::organizations_api::Permission::Owner
+    ).await {
+        Ok(v) => v,
+        Err(response) => return response,
+    };
+    let workspace = match crate::workspace_api::principal(&state, &headers).await {
+        Ok(v) => v,
+        Err(response) => return response,
+    };
+    if workspace.organization_id != principal.organization_id || workspace.user_id != principal.user_id {
+        return not_found();
+    }
+    if input.reason.trim().is_empty() || input.reason.len() > 1000 {
+        return error(StatusCode::BAD_REQUEST, "invalid_request", "A decommission reason is required.");
+    }
+    let mut tx = match state.store.pool().begin().await {
+        Ok(tx) => tx,
+        Err(_) => return internal(),
+    };
+    // Match the advisory lock used by execution-state and workspace-assignment triggers.
+    if sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 78123))").bind(&id).execute(&mut *tx).await.is_err() {
+        return internal();
+    }
+    let row = sqlx::query_as::<_, (String, String, i64, i64)>(
+        "SELECT a.label,a.environment,g.revision,a.account_revision FROM accounts a JOIN organization_account_entitlements g ON g.account_id=a.id WHERE a.id=$1 AND g.organization_id=$2 AND g.status='ACTIVE' FOR UPDATE OF a,g"
+    ).bind(&id).bind(&principal.organization_id).fetch_optional(&mut *tx).await;
+    let Some((label, environment, entitlement_revision, account_revision)) = (match row {
+        Ok(v) => v,
+        Err(_) => return internal(),
+    }) else { return not_found(); };
+    let account_name = label.unwrap_or_else(|| id.clone());
+    if input.confirmation_name.trim() != account_name {
+        return error(StatusCode::BAD_REQUEST, "confirmation_mismatch", "Enter the exact account name to confirm removal.");
+    }
+    let assigned: bool = match sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM workspace_account_assignments WHERE account_id=$1 AND organization_id=$2 AND workspace_id=$3)"
+    ).bind(&id).bind(&principal.organization_id).bind(&workspace.workspace_id).fetch_one(&mut *tx).await {
+        Ok(v) => v, Err(_) => return internal()
+    };
+    if !assigned { return not_found(); }
+
+    let open_positions: i64 = match sqlx::query_scalar(
+        "SELECT COUNT(*) FROM positions WHERE account_id=$1 AND quantity>0"
+    ).bind(&id).fetch_one(&mut *tx).await { Ok(v)=>v, Err(_)=>return internal() };
+    if open_positions > 0 {
+        return error(StatusCode::CONFLICT, "account_has_open_positions", "Close all open positions before removing this account.");
+    }
+    let working_orders: i64 = match sqlx::query_scalar(
+        "SELECT COUNT(*) FROM orders WHERE account_id=$1 AND UPPER(status) NOT IN ('FILLED','CANCELLED','CANCELED','REJECTED','EXPIRED','CLOSED')"
+    ).bind(&id).fetch_one(&mut *tx).await { Ok(v)=>v, Err(_)=>return internal() };
+    if working_orders > 0 {
+        return error(StatusCode::CONFLICT, "account_has_working_orders", "Cancel or resolve all pending, submitted, or partially filled orders before removing this account.");
+    }
+    let active_strategies: i64 = match sqlx::query_scalar(
+        "SELECT COUNT(*) FROM strategy_deployments WHERE account_id=$1 AND enabled=TRUE"
+    ).bind(&id).fetch_one(&mut *tx).await { Ok(v)=>v, Err(_)=>return internal() };
+    if active_strategies > 0 {
+        return error(StatusCode::CONFLICT, "account_has_active_strategies", "Disable all active strategy deployments before removing this account.");
+    }
+    let active_worker_assignments: i64 = match sqlx::query_scalar(
+        "SELECT COUNT(*) FROM broker_worker_assignments WHERE quant_account_id=$1 AND status='ACTIVE'"
+    ).bind(&id).fetch_one(&mut *tx).await { Ok(v)=>v, Err(_)=>return internal() };
+    let active_worker_leases: i64 = match sqlx::query_scalar(
+        "SELECT COUNT(*) FROM broker_worker_leases WHERE quant_account_id=$1 AND released_at IS NULL AND lease_until>NOW()"
+    ).bind(&id).fetch_one(&mut *tx).await { Ok(v)=>v, Err(_)=>return internal() };
+    if active_worker_assignments > 0 || active_worker_leases > 0 {
+        return error(StatusCode::CONFLICT, "account_has_active_worker", "Stop and revoke the account's worker assignment and release its active lease before removing this account.");
+    }
+    let broker_linked: bool = match sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM trading_account_broker_bindings WHERE quant_account_id=$1 AND status <> 'REVOKED')"
+    ).bind(&id).fetch_one(&mut *tx).await { Ok(v)=>v, Err(_)=>return internal() };
+    if broker_linked {
+        return error(StatusCode::CONFLICT, "account_still_linked", "Revoke or unlink the broker binding first. Historical broker identity and verification evidence will be retained.");
+    }
+    let next_revision = match entitlement_revision.checked_add(1) {
+        Some(v)=>v, None=>return internal()
+    };
+    if sqlx::query("UPDATE organization_account_entitlements SET status='REVOKED',revision=$3,updated_by=$4,reason=$5,updated_at=NOW() WHERE account_id=$1 AND organization_id=$2 AND revision=$6")
+        .bind(&id).bind(&principal.organization_id).bind(next_revision).bind(&principal.user_id).bind(input.reason.trim()).bind(entitlement_revision)
+        .execute(&mut *tx).await.is_err() { return internal(); }
+    if sqlx::query("INSERT INTO organization_account_entitlement_events(account_id,actor_user_id,previous_organization_id,next_organization_id,previous_status,next_status,account_revision,entitlement_revision,reason) VALUES($1,$2,$3,$3,'ACTIVE','REVOKED',$4,$5,$6)")
+        .bind(&id).bind(&principal.user_id).bind(&principal.organization_id).bind(account_revision).bind(next_revision).bind(input.reason.trim())
+        .execute(&mut *tx).await.is_err() { return internal(); }
+    if sqlx::query("DELETE FROM workspace_account_assignments WHERE account_id=$1 AND organization_id=$2 AND workspace_id=$3")
+        .bind(&id).bind(&principal.organization_id).bind(&workspace.workspace_id).execute(&mut *tx).await.is_err() { return internal(); }
+    if tx.commit().await.is_err() { return internal(); }
+    Json(serde_json::json!({"data":{"accountId":id,"status":"REVOKED","environment":environment,"historyPreserved":true}})).into_response()
+}
+
 pub async fn portfolio(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let principal = match tenant(&state, &headers).await {
         Ok(v) => v,

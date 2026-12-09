@@ -148,6 +148,13 @@ export const journalApi = {
   async archiveAccount(id: string) {
     requireApiMode(); return apiRequest<void>(`/api/v1/journal/accounts/${encodeURIComponent(id)}`, { method: "DELETE", service: "journal" });
   },
+  async permanentlyDeleteAccount(id: string, confirmationName: string, reason: string) {
+    requireApiMode();
+    return apiRequest<void>(`/api/v1/journal/accounts/${encodeURIComponent(id)}/permanent`, {
+      method: "DELETE", service: "journal",
+      body: JSON.stringify({ confirmation_name: confirmationName, reason })
+    });
+  },
   async createAccount(input: { name: string; broker?: string; account_type?: string; currency?: string; initial_balance?: string }) {
     requireApiMode(); return (await apiRequest<DataEnvelope<JournalAccount>>("/api/v1/journal/accounts", { method: "POST", service: "journal", body: JSON.stringify(input) })).data;
   },

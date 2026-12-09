@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { GradientAccountCard } from "@/components/data-display/GradientAccountCard";
 import { MetricCard } from "@/components/data-display/MetricCard";
-import { ChevronDown, Trash2 } from "lucide-react";
+import { Archive, ChevronDown, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { formatPct } from "@/lib/format";
 import { formatPerformanceValue, usePerformanceDisplay } from "@/features/performance/PerformanceDisplayProvider";
@@ -27,12 +27,29 @@ export default function AccountsPage() {
   const { data: journalAccounts = [], isLoading: journalLoading } = useQuery({ queryKey: ["journal","accounts"], queryFn: journalApi.listAccounts });
   const linkMutation = useMutation({ mutationFn: ({id, linkedId}:{id:string;linkedId:string|null}) => journalApi.linkTradingAccount(id, linkedId), onSuccess: async () => { await queryClient.invalidateQueries({queryKey:["journal","accounts"]}); await queryClient.invalidateQueries({queryKey:["journal","portfolio"]}); } });
   const archiveMutation = useMutation({ mutationFn: (id:string) => journalApi.archiveAccount(id), onSuccess: async () => { await queryClient.invalidateQueries({queryKey:["journal","accounts"]}); await queryClient.invalidateQueries({queryKey:["journal","portfolio"]}); await queryClient.invalidateQueries({queryKey:["journal","trades"]}); setSelectedJournalAccountId(""); } });
+  const permanentDeleteMutation = useMutation({
+    mutationFn: ({id,confirmationName,reason}:{id:string;confirmationName:string;reason:string}) => journalApi.permanentlyDeleteAccount(id,confirmationName,reason),
+    onSuccess: async () => { await queryClient.invalidateQueries({queryKey:["journal","accounts"]}); await queryClient.invalidateQueries({queryKey:["journal","portfolio"]}); await queryClient.invalidateQueries({queryKey:["journal","trades"]}); setSelectedJournalAccountId(""); }
+  });
   const { data = [], isLoading, isError, error } = useQuery({
     queryKey: ["accounts"],
     queryFn: () => getRepositories().accounts.listAccounts(),
   });
 
   const featuredAccount = data.find((account)=>account.id===selectedExecutionAccountId) ?? data[0];
+  const decommissionMutation = useMutation({
+    mutationFn: (input: {id:string;confirmationName:string;reason:string}) => apiRequest<void>(`/api/v1/trading/accounts/${encodeURIComponent(input.id)}/decommission`, { method:'DELETE', service:'trading', body:JSON.stringify({confirmation_name:input.confirmationName,reason:input.reason}) }),
+    onSuccess: async () => { await queryClient.invalidateQueries({queryKey:['accounts']}); await queryClient.invalidateQueries({queryKey:['portfolio']}); await queryClient.invalidateQueries({queryKey:['positions']}); await queryClient.invalidateQueries({queryKey:['orders']}); setSelectedExecutionAccountId(''); }
+  });
+  const confirmExecutionAccountRemoval = () => {
+    if (!featuredAccount) return;
+    const confirmationName = window.prompt('Type the exact account name to remove it from this workspace. Open positions, pending orders, active strategies and broker links must be cleared first. History is retained.\n\n' + featuredAccount.name);
+    if (confirmationName === null) return;
+    if (confirmationName !== featuredAccount.name) { window.alert('Account name did not match. Nothing was changed.'); return; }
+    const reason = window.prompt('Reason for removing this trading account:');
+    if (reason === null) return;
+    decommissionMutation.mutate({id:featuredAccount.id,confirmationName,reason});
+  };
 
   return (
     <div className="accounts-workspace">
@@ -57,7 +74,9 @@ export default function AccountsPage() {
         </section>
       ) : null}
       <section className="panel accounts-picker-panel" aria-label="Execution account selector">
-        <div className="accounts-picker-heading"><div><span className="metric-label">EXECUTION ACCOUNTS</span><p className="metric-sub">Choose an account to view its snapshot above.</p></div><label className="accounts-select-wrap"><span className="sr-only">Select execution account</span><select className="input accounts-select" value={featuredAccount?.id ?? ""} disabled={!data.length} onChange={(event)=>setSelectedExecutionAccountId(event.target.value)}><option value="" disabled>Select an account</option>{data.map((account)=><option key={account.id} value={account.id}>{account.name} · {account.venueName}</option>)}</select><ChevronDown size={15} aria-hidden="true"/></label></div>
+        <div className="accounts-picker-heading"><div><span className="metric-label">EXECUTION ACCOUNTS</span><p className="metric-sub">Choose an account to view its snapshot above.</p></div><div className="accounts-execution-actions"><label className="accounts-select-wrap"><span className="sr-only">Select execution account</span><select className="input accounts-select" value={featuredAccount?.id ?? ""} disabled={!data.length} onChange={(event)=>setSelectedExecutionAccountId(event.target.value)}><option value="" disabled>Select an account</option>{data.map((account)=><option key={account.id} value={account.id}>{account.name} · {account.venueName}</option>)}</select><ChevronDown size={15} aria-hidden="true"/></label><button type="button" className="icon-button danger-icon-button" title="Remove selected trading account" aria-label="Remove selected trading account" disabled={!featuredAccount || decommissionMutation.isPending} onClick={confirmExecutionAccountRemoval}><Trash2 size={16}/></button></div></div>
+        {decommissionMutation.isError ? <p className="error" role="alert">{(decommissionMutation.error as Error).message}</p> : null}
+        {decommissionMutation.isSuccess ? <p className="metric-sub" role="status">Trading account removed from this workspace. Historical records have been preserved.</p> : null}
         {isLoading ? <div className="loading">Loading trading accounts…</div> : isError ? <div className="error" role="alert">{(error as Error).message ?? "Failed to load trading accounts."}</div> : data.length===0 ? <p className="metric-sub">No execution accounts are available in this workspace yet. You can create a Paper Account, or ask your organization owner to check whether an existing account has been assigned to this workspace.</p> : <div className="accounts-picker-meta"><span>{data.length} account{data.length===1?"":"s"} available</span><span>{featuredAccount?.environment ?? "—"} environment</span><span>{featuredAccount?.status ?? "—"}</span></div>}
       </section>
       <section className="panel accounts-journal-panel" style={{ marginTop: 14 }}>
@@ -66,12 +85,24 @@ export default function AccountsPage() {
         </div>
         {journalLoading ? <div className="loading">Loading Journal accounts…</div> : (() => { const activeJournalAccounts=journalAccounts.filter((a)=>!a.archived); const account=activeJournalAccounts.find((a)=>a.id===selectedJournalAccountId) ?? activeJournalAccounts[0]; return !account ? <p className="metric-sub">No active Journal accounts found.</p> : <div className="journal-account-detail">
           <div className="journal-account-detail-main"><div><span className="metric-label">SELECTED JOURNAL ACCOUNT</span><h3>{account.name}</h3><p className="metric-sub">{account.account_type} · {account.broker || "No broker specified"} · {account.currency}</p></div><div className="journal-account-balance"><span className="metric-label">INITIAL BALANCE</span><strong>{formatPerformanceValue(account.initial_balance,account.currency,performanceMode)}</strong></div></div>
-          <div className="journal-account-detail-footer"><label className="journal-account-link-field"><span className="metric-label">LINKED TRADING ACCOUNT</span><select aria-label={`Trading account for ${account.name}`} className="input" value={account.linked_trading_account_id || ""} disabled={linkMutation.isPending} onChange={(event)=>linkMutation.mutate({id:account.id,linkedId:event.target.value || null})}><option value="">Journal only — not linked</option>{data.map((trading)=><option key={trading.id} value={trading.id}>{trading.name} · {trading.venueName}</option>)}</select></label><button type="button" className="icon-button danger-icon-button" title={`Archive ${account.name}`} aria-label={`Archive Journal account ${account.name}`} disabled={archiveMutation.isPending} onClick={()=>{if(window.confirm(`Archive “${account.name}”? Its historical trades and records will be preserved, but the account will no longer be active.`))archiveMutation.mutate(account.id);}}><Trash2 size={17}/></button></div>
+          <div className="journal-account-detail-footer"><label className="journal-account-link-field"><span className="metric-label">LINKED TRADING ACCOUNT</span><select aria-label={`Trading account for ${account.name}`} className="input" value={account.linked_trading_account_id || ""} disabled={linkMutation.isPending} onChange={(event)=>linkMutation.mutate({id:account.id,linkedId:event.target.value || null})}><option value="">Journal only — not linked</option>{data.map((trading)=><option key={trading.id} value={trading.id}>{trading.name} · {trading.venueName}</option>)}</select></label><div className="journal-account-actions">
+            <button type="button" className="icon-button danger-icon-button" title={`Archive ${account.name}`} aria-label={`Archive Journal account ${account.name}`} disabled={archiveMutation.isPending || permanentDeleteMutation.isPending} onClick={()=>{if(window.confirm(`Archive “${account.name}”? Its trades, screenshots and historical records will be preserved. You can no longer add trades to this account.`))archiveMutation.mutate(account.id);}}><Archive size={16}/></button>
+            <button type="button" className="icon-button danger-icon-button" title={`Permanently delete ${account.name}`} aria-label={`Permanently delete Journal account ${account.name}`} disabled={archiveMutation.isPending || permanentDeleteMutation.isPending} onClick={()=>{
+              const confirmationName=window.prompt(`Permanent deletion is only allowed for an empty, unlinked Journal account. Type the exact account name to continue:\\n\\n${account.name}`);
+              if(confirmationName===null)return;
+              if(confirmationName!==account.name){window.alert("The account name did not match. Nothing was deleted.");return;}
+              const reason=window.prompt("Why are you permanently deleting this empty Journal account?");
+              if(reason===null)return;
+              permanentDeleteMutation.mutate({id:account.id,confirmationName,reason});
+            }}><Trash2 size={16}/></button>
+          </div></div>
         </div>; })()}
         {linkMutation.isError ? <p className="error" role="alert">{(linkMutation.error as Error).message}</p> : null}
         {archiveMutation.isError ? <p className="error" role="alert">{(archiveMutation.error as Error).message}</p> : null}
+        {permanentDeleteMutation.isError ? <p className="error" role="alert">{(permanentDeleteMutation.error as Error).message}</p> : null}
         {linkMutation.isSuccess ? <p className="metric-sub" role="status">Account link updated.</p> : null}
         {archiveMutation.isSuccess ? <p className="metric-sub" role="status">Journal account archived. Its historical records remain preserved.</p> : null}
+        {permanentDeleteMutation.isSuccess ? <p className="metric-sub" role="status">Empty Journal account permanently deleted.</p> : null}
       </section>
       {createOpen ? (
         <>

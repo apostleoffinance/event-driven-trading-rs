@@ -141,6 +141,7 @@ fn build_router(state: AppState, origins: Vec<HeaderValue>) -> Router {
             get(dashboard::accounts).post(dashboard::create_paper_account),
         )
         .route("/api/v1/trading/accounts/{id}", get(dashboard::account))
+        .route("/api/v1/trading/accounts/{id}/decommission", axum::routing::delete(dashboard::decommission_account))
         .route("/api/v1/trading/portfolio", get(dashboard::portfolio))
         .route("/api/v1/trading/strategies", get(dashboard::strategies))
         .route("/api/v1/trading/positions", get(dashboard::positions))
@@ -173,6 +174,10 @@ fn build_router(state: AppState, origins: Vec<HeaderValue>) -> Router {
                 .put(resources::update_account)
                 .patch(resources::update_account)
                 .delete(resources::archive_account),
+        )
+        .route(
+            "/api/v1/journal/accounts/{id}/permanent",
+            axum::routing::delete(resources::permanently_delete_account),
         )
         .route(
             "/api/v1/journal/accounts/{id}/trading-link",
