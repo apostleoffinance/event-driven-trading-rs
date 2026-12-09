@@ -104,7 +104,7 @@ class CTraderTokenClient:
         except OAuthError:
             raise
         except (httpx.HTTPError, ValueError) as exc:
-            raise OAuthError("cTrader OAuth request failed") from exc
+            raise OAuthError("cTrader OAuth request failed") from None
 
     async def aclose(self) -> None:
         if self._owns_client:
