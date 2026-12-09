@@ -16,6 +16,7 @@ export function JournalEquityCurve({ analytics, currency, startingBalance = 0 }:
     const styles = typeof document === "undefined" ? null : getComputedStyle(document.documentElement);
     const css = (key: string, fallback: string) => styles?.getPropertyValue(key).trim() || fallback;
     const line = css("--chart-line", "#1f6feb");
+    const area = css("--chart-area", "rgba(8,67,96,0.18)");
     const axis = css("--chart-axis", "#d5dde8");
     const muted = css("--chart-dim", "#5a687a");
     const grid = css("--chart-grid", "#e4eaf2");
@@ -34,7 +35,7 @@ export function JournalEquityCurve({ analytics, currency, startingBalance = 0 }:
       xAxis: { type: "category", boundaryGap: false, data: points.map(p=>new Date(p.closed_at).toLocaleDateString()), axisLabel: { color: muted, hideOverlap: true }, axisLine: { lineStyle: { color: axis } } },
       yAxis: { type: "value", scale: true, axisLabel: { color: muted, formatter: (v:number)=>showValue(v) }, splitLine: { lineStyle: { color: grid } } },
       legend: { data: ["Cumulative realised P&L", "Drawdown from peak"], textStyle: { color: muted, fontSize: 11 }, top: 0 },
-      series: [{ name: "Cumulative realised P&L", type: "line", smooth: true, showSymbol: false, data: mode==="percentage" ? points.map(p=>baseline>0?moneyToNumber(p.equity)/baseline*100:null) : points.map(p=>moneyToNumber(p.equity)), lineStyle: { color: line, width: 2.5 }, areaStyle: { color: theme === "light" ? "rgba(31,111,235,0.09)" : "rgba(107,163,247,0.12)" } }, { name: "Drawdown from peak", type: "line", smooth: true, showSymbol: false, data: mode==="percentage" ? drawdownPercentages : points.map(p=>moneyToNumber(p.drawdown)), lineStyle: { color: css("--chart-dd", "#c6283a"), width: 1.8 } }],
+      series: [{ name: "Cumulative realised P&L", type: "line", smooth: true, showSymbol: false, data: mode==="percentage" ? points.map(p=>baseline>0?moneyToNumber(p.equity)/baseline*100:null) : points.map(p=>moneyToNumber(p.equity)), lineStyle: { color: line, width: 2.5 }, areaStyle: { color: area } }, { name: "Drawdown from peak", type: "line", smooth: true, showSymbol: false, data: mode==="percentage" ? drawdownPercentages : points.map(p=>moneyToNumber(p.drawdown)), lineStyle: { color: css("--chart-dd", "#c6283a"), width: 1.8 } }],
     };
   }, [analytics, currency, theme, mode, startingBalance]);
   return <ReactECharts option={option} style={{height:280,width:"100%"}} opts={{renderer:"canvas"}} notMerge />;
