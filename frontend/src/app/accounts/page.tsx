@@ -173,7 +173,7 @@ export default function AccountsPage() {
               <input id="journal-edit-currency" className="input" style={{width:"100%",padding:8,marginBottom:10}} value={journalEditCurrency} maxLength={3} onChange={e=>setJournalEditCurrency(e.target.value.toUpperCase())} pattern="[A-Za-z]{3}" required />
               <label className="metric-label" htmlFor="journal-edit-balance">Initial balance / capital</label>
               <input id="journal-edit-balance" className="input num" style={{width:"100%",padding:8,marginBottom:6}} type="number" min="0" step="0.01" value={journalEditBalance} onChange={e=>setJournalEditBalance(e.target.value)} required />
-              <small className="metric-sub">Changing initial balance updates the Journal account's opening capital; it does not rewrite trade records.</small>
+              <small className="metric-sub">Changing initial balance updates the Journal account&apos;s opening capital; it does not rewrite trade records.</small>
               {journalEditError ? <p className="error" role="alert">{journalEditError}</p> : null}
               <div style={{display:"flex",gap:8,marginTop:16}}>
                 <button className="btn primary" type="submit" disabled={journalEditMutation.isPending || !journalEditName.trim() || !/^[A-Za-z]{3}$/.test(journalEditCurrency) || Number(journalEditBalance)<0}>{journalEditMutation.isPending?"Saving…":"Save changes"}</button>
