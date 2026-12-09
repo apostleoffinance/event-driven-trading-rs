@@ -79,7 +79,7 @@ export function PortfolioBreakdown({
       <section className="portfolio-insight-card portfolio-strategy-card">
         <header className="portfolio-insight-header">
           <div className="portfolio-insight-heading">
-            <span className="portfolio-insight-icon portfolio-insight-icon--orange"><Target size={21}/></span>
+            <span className="portfolio-insight-icon portfolio-insight-icon--blue"><Target size={21}/></span>
             <div><h2>P&L by Strategy / Setup</h2><p>Performance across your trading strategies and setups.</p></div>
           </div>
           <label className="portfolio-filter"><span className="sr-only">Filter strategies</span><select value={strategyFilter} onChange={e=>setStrategyFilter(e.target.value)}><option value="all">All strategies</option>{strategies.map(row=><option key={row.key} value={row.key}>{shortLabel(row.key)}</option>)}</select></label>
