@@ -3797,3 +3797,84 @@ h1, h2, h3, h4 { font-family: var(--font-sans); font-weight: 500; }
   border-color: rgba(49,169,220,.35) !important;
   background: linear-gradient(145deg,rgba(49,169,220,.16),rgba(49,169,220,.035)) !important;
 }
+
+
+/* Performance report header: preserve the full logo and center the report title independently. */
+.performance-report-header {
+  display: grid;
+  grid-template-columns: minmax(150px,1fr) minmax(260px,auto) minmax(280px,1fr);
+  align-items: center;
+  gap: 20px;
+  min-height: 52px;
+}
+.performance-report-brand {
+  justify-self: start;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.performance-report-brand img {
+  display: block;
+  width: 148px;
+  height: 46px;
+  max-width: 100%;
+  object-fit: contain;
+  object-position: left center;
+}
+.performance-report-heading {
+  justify-self: center;
+  margin: 0;
+  color: #eaf2fa;
+  font-size: clamp(16px,1.5vw,22px);
+  line-height: 1.2;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+}
+.performance-report-export {
+  justify-self: end;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+@media(max-width:900px) {
+  .performance-report-header {
+    grid-template-columns: minmax(120px,1fr) minmax(220px,auto);
+    row-gap: 12px;
+  }
+  .performance-report-heading {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+  }
+  .performance-report-export {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+@media(max-width:640px) {
+  .performance-report-header {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    gap: 12px;
+  }
+  .performance-report-brand,
+  .performance-report-heading,
+  .performance-report-export {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: center;
+  }
+  .performance-report-brand img {
+    width: 140px;
+    height: 44px;
+  }
+  .performance-report-heading {
+    white-space: normal;
+    font-size: 16px;
+  }
+  .performance-report-export {
+    width: 100%;
+    justify-content: center;
+  }
+}
+/* The downloaded report uses the same visual hierarchy as the on-screen header. */
