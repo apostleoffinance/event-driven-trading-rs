@@ -1,0 +1,55 @@
+"""Managed demo-only cTrader worker entry point."""
+from __future__ import annotations
+import asyncio, os, signal, time
+from .config import ConnectorConfig
+from .event_transport import RustEventTransport
+from .oauth import CTraderTokenClient, OAuthTokenManager
+from .sdk_session import DemoReadOnlySession
+from .token_store import EncryptedTokenStore
+
+def run()->None:
+    config=ConnectorConfig.from_env()
+    secret=os.environ["CTRADER_CLIENT_SECRET"]
+    token_key=os.environ["CTRADER_TOKEN_KEY"]
+    token_path=os.environ.get("CTRADER_TOKEN_FILE","/var/lib/edgenest/ctrader/tokens.enc")
+    rust_url=os.environ["CTRADER_RUST_INGEST_URL"]
+    ingest_token=os.environ["CTRADER_INGEST_TOKEN"]
+    account_id=int(os.environ["CTRADER_ACCOUNT_ID"])
+    store=EncryptedTokenStore(token_path,token_key)
+    tokens=store.load()
+    if tokens is None:raise RuntimeError("no encrypted cTrader token found; complete OAuth bootstrap before starting worker")
+    transport=RustEventTransport(rust_url,ingest_token);transport.start()
+    token_client=CTraderTokenClient(config.client_id,secret,config.redirect_uri)
+    manager=OAuthTokenManager(token_client,tokens)
+    stop=asyncio.Event()
+    loop=asyncio.new_event_loop();asyncio.set_event_loop(loop)
+    for sig in (signal.SIGINT,signal.SIGTERM):
+        try:loop.add_signal_handler(sig,stop.set)
+        except NotImplementedError:pass
+    async def supervise():
+        session=None
+        try:
+            while not stop.is_set():
+                try:
+                    current=await manager.refresh_if_needed()
+                    if current is not tokens:store.save(current)
+                    session=DemoReadOnlySession(config,secret,current.access_token,account_id,transport.publish)
+                    session.start()
+                    # SDK/Twisted reactor owns its own lifecycle; this supervisor
+                    # observes worker health and rotates tokens before expiry.
+                    while not stop.is_set():
+                        await asyncio.sleep(5)
+                        refreshed=await manager.refresh_if_needed()
+                        if refreshed.refresh_token!=current.refresh_token:
+                            store.save(refreshed);session.update_access_token(refreshed.access_token);session.reauthorize_account();current=refreshed
+                        if transport.pending>1800:raise RuntimeError("Rust event transport backpressure threshold reached")
+                except Exception:
+                    if stop.is_set():break
+                    await asyncio.sleep(5)
+                finally:
+                    if session:session.stop();session=None
+        finally:
+            transport.close();await token_client.aclose()
+    try:loop.run_until_complete(supervise())
+    finally:loop.close()
+if __name__=="__main__":run()
