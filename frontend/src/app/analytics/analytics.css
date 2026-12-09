@@ -1018,3 +1018,59 @@
   .analytics-page .performance-report-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .analytics-page .performance-report-kpis .performance-report-total { grid-column: 1 / -1; }
 }
+
+
+/* Trading Performance Report is an on-demand preview, not part of the Analytics workspace. */
+.analytics-page .analytics-report-launcher {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 0 0 14px;
+  padding: 10px 13px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-1);
+}
+.analytics-page .analytics-report-launcher p { margin: 3px 0 0; font-size: 10px; }
+.analytics-page .analytics-report-launch-button { flex: 0 0 auto; }
+.analytics-report-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 22px;
+  overflow-y: auto;
+  background: rgb(2 8 14 / 78%);
+  backdrop-filter: blur(5px);
+}
+.analytics-report-dialog {
+  width: min(1180px, 100%);
+  max-height: min(92vh, 1100px);
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 10px;
+  background: var(--bg-0);
+  box-shadow: 0 24px 80px rgb(0 0 0 / 45%);
+}
+.analytics-report-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.analytics-report-dialog-header h2 { margin: 4px 0; font-size: 19px; font-weight: 500; }
+.analytics-report-dialog-header p { margin: 3px 0 0; font-size: 11px; }
+.analytics-report-close { flex: 0 0 auto; }
+.analytics-report-dialog .performance-report { margin: 0; }
+@media (max-width: 640px) {
+  .analytics-page .analytics-report-launcher { align-items: flex-start; flex-direction: column; }
+  .analytics-report-overlay { align-items: flex-start; padding: 8px; }
+  .analytics-report-dialog { max-height: calc(100vh - 16px); padding: 12px; }
+  .analytics-report-dialog-header { gap: 8px; }
+  .analytics-report-dialog-header h2 { font-size: 16px; }
+}
