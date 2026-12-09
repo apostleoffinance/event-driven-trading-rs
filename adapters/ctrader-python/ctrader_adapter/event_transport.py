@@ -42,3 +42,5 @@ class RustEventTransport:
         if self._thread:self._thread.join(timeout)
     @property
     def pending(self)->int:return self._queue.qsize()
+    @property
+    def healthy(self)->bool:return bool(self._thread and self._thread.is_alive()) and not self._stop.is_set()
