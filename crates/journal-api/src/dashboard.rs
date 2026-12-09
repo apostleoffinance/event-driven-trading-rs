@@ -384,6 +384,10 @@ pub async fn decommission_account(
         Ok(tx) => tx,
         Err(_) => return internal(),
     };
+    // Match the advisory lock used by execution-state and workspace-assignment triggers.
+    if sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 78123))").bind(&id).execute(&mut *tx).await.is_err() {
+        return internal();
+    }
     let row = sqlx::query_as::<_, (String, String, i64, i64)>(
         "SELECT a.label,a.environment,g.revision,a.account_revision FROM accounts a JOIN organization_account_entitlements g ON g.account_id=a.id WHERE a.id=$1 AND g.organization_id=$2 AND g.status='ACTIVE' FOR UPDATE OF a,g"
     ).bind(&id).bind(&principal.organization_id).fetch_optional(&mut *tx).await;
@@ -419,6 +423,15 @@ pub async fn decommission_account(
     ).bind(&id).fetch_one(&mut *tx).await { Ok(v)=>v, Err(_)=>return internal() };
     if active_strategies > 0 {
         return error(StatusCode::CONFLICT, "account_has_active_strategies", "Disable all active strategy deployments before removing this account.");
+    }
+    let active_worker_assignments: i64 = match sqlx::query_scalar(
+        "SELECT COUNT(*) FROM broker_worker_assignments WHERE quant_account_id=$1 AND status='ACTIVE'"
+    ).bind(&id).fetch_one(&mut *tx).await { Ok(v)=>v, Err(_)=>return internal() };
+    let active_worker_leases: i64 = match sqlx::query_scalar(
+        "SELECT COUNT(*) FROM broker_worker_leases WHERE quant_account_id=$1 AND released_at IS NULL AND lease_until>NOW()"
+    ).bind(&id).fetch_one(&mut *tx).await { Ok(v)=>v, Err(_)=>return internal() };
+    if active_worker_assignments > 0 || active_worker_leases > 0 {
+        return error(StatusCode::CONFLICT, "account_has_active_worker", "Stop and revoke the account's worker assignment and release its active lease before removing this account.");
     }
     let broker_linked: bool = match sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM trading_account_broker_bindings WHERE quant_account_id=$1 AND status <> 'REVOKED')"
