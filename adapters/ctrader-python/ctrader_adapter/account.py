@@ -27,10 +27,10 @@ def account_snapshot(trader: Any) -> dict[str, Any]:
     return result
 
 
-def symbol_metadata(symbol: Any) -> dict[str, Any]:
+def symbol_metadata(symbol: Any, name: str | None = None) -> dict[str, Any]:
     symbol_id = int(symbol.symbolId)
     digits = int(symbol.digits)
-    name = str(symbol.symbolName if hasattr(symbol, "symbolName") else symbol.name).strip()
+    name = str(name or getattr(symbol, "symbolName", getattr(symbol, "name", ""))).strip()
     if symbol_id <= 0 or not name or not 0 <= digits <= 12:
         raise ValueError("invalid cTrader symbol metadata")
     return {"symbol_id": str(symbol_id), "name": name, "digits": digits,
