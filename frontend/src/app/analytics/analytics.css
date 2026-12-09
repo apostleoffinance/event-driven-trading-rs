@@ -1074,3 +1074,26 @@
   .analytics-report-dialog-header { gap: 8px; }
   .analytics-report-dialog-header h2 { font-size: 16px; }
 }
+
+/* Branded, data-led Trading Performance Report refinements */
+.analytics-page .performance-report-brand img { display:block; width:132px; height:34px; object-fit:contain; object-position:left center; }
+.analytics-page .performance-report-brand i { margin-left:8px; }
+.analytics-page .performance-report-equity svg { display:block; width:100%; min-height:220px; overflow:visible; }
+.analytics-page .performance-report-outcomes { display:flex; align-items:center; gap:22px; padding:12px 0 16px; }
+.analytics-page .performance-report-donut { width:112px; height:112px; flex:0 0 112px; display:grid; place-items:center; border-radius:50%; position:relative; }
+.analytics-page .performance-report-donut::before { content:""; position:absolute; inset:13px; border-radius:50%; background:var(--bg-1,#0d1b27); }
+.analytics-page .performance-report-donut>div { position:relative; display:grid; justify-items:center; gap:2px; }
+.analytics-page .performance-report-donut strong { color:var(--text-strong,#eaf2fa); font-size:21px; }
+.analytics-page .performance-report-donut span { color:var(--text-muted,#9db0c0); font-size:10px; }
+.analytics-page .performance-report-outcome-legend { display:grid; gap:10px; flex:1; }
+.analytics-page .performance-report-outcome-legend>span { display:flex; align-items:center; gap:8px; color:var(--text-muted,#9db0c0); font-size:11px; }
+.analytics-page .performance-report-outcome-legend b { margin-left:auto; color:var(--text-strong,#eaf2fa); }
+.analytics-page .performance-report-outcome-legend i { width:8px; height:8px; border-radius:50%; background:#18c58b; }
+.analytics-page .performance-report-outcome-legend i.loss { background:#f07176; }
+.analytics-page .performance-report-outcome-legend i.none { background:#8293a5; }
+.analytics-page .performance-report-profit-bars { display:grid; gap:7px; margin:0 0 14px; }
+.analytics-page .performance-report-profit-bars>div { display:flex; justify-content:space-between; gap:10px; color:var(--text-muted,#9db0c0); font-size:11px; }
+.analytics-page .performance-report-profit-bars>i { height:7px; display:block; overflow:hidden; border-radius:8px; background:rgba(24,197,139,.13); }
+.analytics-page .performance-report-profit-bars>i>span { display:block; height:100%; border-radius:inherit; background:#18c58b; }
+.analytics-page .performance-report-profit-bars>i.loss { background:rgba(240,113,118,.13); }
+.analytics-page .performance-report-profit-bars>i.loss>span { background:#f07176; }
