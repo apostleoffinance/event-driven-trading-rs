@@ -29,6 +29,7 @@ class DemoReadOnlySession:
                 ProtoOATraderReq, ProtoOASymbolsListReq, ProtoOAGetTrendbarsReq,
                 ProtoOASubscribeSpotsReq, ProtoOASubscribeLiveTrendbarReq,
             )
+            from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOATrendbarPeriod
         except ImportError as exc:
             raise CTraderSDKUnavailable("install the optional ctrader-sdk extra to use the connector") from exc
         self._messages = {name: value for name, value in locals().copy().items() if name.startswith("ProtoOA")}
