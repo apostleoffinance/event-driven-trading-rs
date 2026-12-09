@@ -173,10 +173,16 @@ class DemoReadOnlySession:
                 name, digits = metadata
                 quote = spot_to_quote(payload, digits)
                 quote["instrument"] = name
-                self._on_message(event_envelope(
-                    "market.quote", self.account_id, name,
-                    quote["timestamp_ms"], quote,
-                ))
+                if "bid" in quote or "ask" in quote:
+                    self._on_message(event_envelope(
+                        "market.quote", self.account_id, name,
+                        quote["timestamp_ms"], quote,
+                    ))
+                else:
+                    self._on_message({
+                        "type": "connector.warning",
+                        "code": "spot_event_without_bid_or_ask",
+                    })
                 # cTrader delivers live trendbars inside ProtoOASpotEvent.trendbar.
                 for bar in payload.trendbar:
                     if hasattr(bar, "HasField") and not bar.HasField("period"):
