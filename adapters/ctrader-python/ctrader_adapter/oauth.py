@@ -38,8 +38,12 @@ class TokenSet:
     @classmethod
     def from_payload(cls, payload: dict) -> "TokenSet":
         try:
-            access = str(payload["accessToken"]).strip()
-            refresh = str(payload["refreshToken"]).strip()
+            access = payload["accessToken"]
+            refresh = payload["refreshToken"]
+            if not isinstance(access, str) or not isinstance(refresh, str):
+                raise TypeError("token values must be strings")
+            access = access.strip()
+            refresh = refresh.strip()
             expires = int(payload["expiresIn"])
             token_type = str(payload.get("tokenType", "Bearer"))
         except (KeyError, TypeError, ValueError) as exc:
