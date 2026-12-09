@@ -28,3 +28,29 @@ def test_account_snapshot_refuses_to_guess_optional_money_precision():
         def HasField(self, name): return name != "moneyDigits"
     with pytest.raises(ValueError, match="refusing to guess"):
         account_snapshot(Trader())
+
+
+def test_demo_account_validation_fails_closed():
+    from ctrader_adapter.account import validate_demo_account
+    class Account:
+        ctidTraderAccountId = 123
+        isLive = False
+        def HasField(self, name): return True
+    validate_demo_account(Account(), 123)
+    Account.isLive = True
+    with pytest.raises(ValueError, match="live"):
+        validate_demo_account(Account(), 123)
+    Account.isLive = False
+    Account.ctidTraderAccountId = 456
+    with pytest.raises(ValueError, match="identity"):
+        validate_demo_account(Account(), 123)
+
+
+def test_demo_account_validation_rejects_unknown_environment():
+    from ctrader_adapter.account import validate_demo_account
+    class Account:
+        ctidTraderAccountId = 123
+        isLive = False
+        def HasField(self, name): return name != "isLive"
+    with pytest.raises(ValueError, match="not explicitly reported"):
+        validate_demo_account(Account(), 123)
