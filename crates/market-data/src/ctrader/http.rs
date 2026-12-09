@@ -9,8 +9,8 @@ fn authorized(headers:&HeaderMap,expected:&str)->bool{
  let Some(value)=headers.get(axum::http::header::AUTHORIZATION).and_then(|v|v.to_str().ok()) else{return false};
  let supplied=value.strip_prefix("Bearer ").unwrap_or("");
  let a=supplied.as_bytes();let b=expected.as_bytes();
- let mut diff=(a.len()^b.len()) as u8;
- for i in 0..a.len().max(b.len()){diff|=a.get(i).copied().unwrap_or(0)^b.get(i).copied().unwrap_or(0);}
+ let mut diff=a.len()^b.len();
+ for i in 0..a.len().max(b.len()){diff|=(a.get(i).copied().unwrap_or(0)^b.get(i).copied().unwrap_or(0)) as usize;}
  diff==0 && !expected.is_empty()
 }
 async fn ingest(State(s):State<HttpState>,headers:HeaderMap,Json(event):Json<CTraderEnvelope>)->Result<StatusCode,(StatusCode,&'static str)>{
