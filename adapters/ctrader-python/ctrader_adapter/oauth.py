@@ -136,7 +136,11 @@ class OAuthTokenManager:
         return self._tokens
 
     async def refresh_if_needed(self, force: bool = False) -> TokenSet:
+        observed_refresh_token = self._tokens.refresh_token
         async with self._lock:
+            # Concurrent forced callers share the first caller's rotation.
+            if force and self._tokens.refresh_token != observed_refresh_token:
+                return self._tokens
             if force or self._clock() >= self._expires_at - self._refresh_skew:
                 rotated = await self._client.refresh(self._tokens.refresh_token)
                 self._tokens = rotated
