@@ -43,8 +43,8 @@
 ### Code delivered
 
 - `oauth.py`: read-only OAuth URL, state helper, token exchange, refresh and in-memory rotation coordinator.
-- `sdk_session.py`: demo endpoint only; application auth; account-list verification; selected-account auth; read-only account, symbols, historical trendbars and quote/live-bar subscription request helpers.
-- `market_data.py`: Decimal-based trendbar and quote normalisation; invalid prices, timestamps and crossed quotes rejected.
+- `sdk_session.py`: demo endpoint only; application auth; account-list and live/demo environment verification; selected-account auth; normalised account/symbol/quote/candle events; read-only history and subscription requests; subscription restoration after transport reconnect.
+- `market_data.py` and `account.py`: Decimal-based trendbar, quote and balance normalisation; invalid prices, timestamps, crossed quotes, missing money precision and live/unverified account identity rejected.
 - `events.py`: schema-versioned, account-scoped, demo-only read-only event envelope.
 - `rate_limit.py`: conservative per-connection normal and historical request buckets.
 - Tests: OAuth URL/state, token parsing and refresh, decimal conversion, quote omissions, event schema and rate limiting.
@@ -54,8 +54,8 @@
 - Spotware app approval, client ID/secret, redirect URI and a user-authorised demo account must be supplied by the operator.
 - The host must store OAuth tokens in an encrypted secret store; this package does not persist secrets to disk.
 - Run the Twisted SDK in a dedicated worker process, not in Next.js or inside the Rust Tokio runtime.
-- A host supervisor must own worker restart/reconnect, refresh-token persistence and health reporting before long-running deployment.
-- The Python connector is not yet registered as a Rust `CandleProvider`, nor does it publish to the Rust service over an authenticated ingestion transport. Do not present cTrader data in the terminal as connected until this final vertical slice is implemented and verified.
+- The session re-authenticates the app/account and restores active subscriptions when the Twisted client reconnects. A host supervisor still owns worker process restarts, durable refresh-token storage/rotation and health reporting.
+- The Python connector emits versioned normalised events to its host callback but is not yet registered as a Rust `CandleProvider` and does not publish to the Rust service over an authenticated ingestion transport. Do not present cTrader data in the terminal as connected until this final vertical slice is implemented and verified.
 
 ## Validation checklist
 
