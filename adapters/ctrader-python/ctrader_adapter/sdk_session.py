@@ -140,7 +140,7 @@ class DemoReadOnlySession:
                 })
             elif payload_type == ProtoOASymbolByIdRes().payloadType:
                 for symbol in payload.symbol:
-                    metadata = symbol_metadata(symbol)
+                    metadata = symbol_metadata(symbol, self._symbol_names.get(int(symbol.symbolId)))
                     symbol_id = int(metadata["symbol_id"])
                     name = self._symbol_names.get(symbol_id, metadata["name"])
                     self.register_symbol(symbol_id, name, metadata["digits"])
