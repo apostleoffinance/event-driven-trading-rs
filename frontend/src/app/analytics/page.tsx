@@ -5,7 +5,8 @@ import "./analytics.css";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { journalApi, type JournalAnalytics } from "@/lib/api/journal";
+import { journalApi, type JournalAnalytics, type JournalTrade } from "@/lib/api/journal";
+import { TradingPerformanceReport } from "@/components/portfolio/TradingPerformanceReport";
 import { JournalTradePlayback } from "@/components/journal/JournalTradePlayback";
 import { ApiError } from "@/lib/api/client";
 import { getSessionUser, hasSession } from "@/lib/auth/session";
@@ -218,6 +219,25 @@ export default function AnalyticsLabPage() {
     }
   }, [analytics.data?.trade_metrics, selectedTrade]);
 
+  const reportTrades = useQuery({
+    queryKey: ["journal", "performance-report-trades", accountId],
+    queryFn: async () => {
+      const all: JournalTrade[] = [];
+      const pageSize = 500;
+      const maxTrades = 10000;
+      while (all.length < maxTrades) {
+        const page = await journalApi.listTrades({ journal_account_id: accountId || undefined, limit: pageSize, offset: all.length });
+        all.push(...page.data);
+        if (page.data.length < pageSize) break;
+      }
+      return all;
+    },
+    enabled: authenticated && accounts.isSuccess,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+  });
+
   const recentTrades = useQuery({
     queryKey: ["journal", "recent-closed-trades", accountId, fromDate, toDate, symbolFilter, setupFilter],
     queryFn: () => journalApi.listTrades({ journal_account_id: accountId || undefined, limit: 10, offset: 0, closed_from: dateFilter.from, closed_to: dateFilter.to, symbol: symbolFilter || undefined, setup_id: setupFilter || undefined }),
@@ -299,6 +319,13 @@ export default function AnalyticsLabPage() {
   };
   return <div className="analytics-page">
     <header className="page-header analytics-page-header"><div><span className="analytics-eyebrow">TRADING INTELLIGENCE WORKSPACE</span><h1>Analytics Lab</h1><p>Understand your trading performance.</p>{a?.generated_at ? <small className="muted">Updated {new Date(a.generated_at).toLocaleTimeString("en-GB",{timeZone:"UTC",hour:"2-digit",minute:"2-digit"})} UTC · Times grouped by UTC</small> : null}</div><div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><Link className="btn" href="/market-data">Open TradingView Market Analysis</Link><span className="badge ok">Journal-connected · {accounts.data?.length ?? 0} accounts</span></div></header>
+    <section className="analytics-report-section" aria-labelledby="analytics-report-heading">
+      <div className="analytics-section-heading">
+        <div><span className="analytics-eyebrow">DOWNLOADABLE REPORT</span><h2 id="analytics-report-heading">Trading Performance Report</h2><p className="muted">Create a daily, monthly or yearly performance snapshot and export it as PNG or JPEG.</p></div>
+        <span className="analytics-report-source">Journal · Closed trades</span>
+      </div>
+      {reportTrades.isLoading ? <div className="panel muted">Preparing your performance report…</div> : reportTrades.isError ? <div className="panel error" role="alert">Unable to load Journal trades for the downloadable report.</div> : <TradingPerformanceReport trades={reportTrades.data ?? []} currency={displayCurrency} initialBalance={selectedAccount ? Number(selectedAccount.initial_balance) : (accounts.data ?? []).filter(account => !account.archived && account.currency.toUpperCase() === displayCurrency.toUpperCase()).reduce((sum, account) => sum + Number(account.initial_balance || 0), 0)} />}
+    </section>
     <section className="panel analytics-filter-panel">
       <div className="analytics-filter-header"><div><span className="analytics-eyebrow">ANALYSIS CONTROLS</span><h2 className="analytics-filter-title">Filters</h2><p className="muted">Filter by account, date, instrument and setup.</p></div><div className="analytics-filter-actions"><span className="analytics-filter-count">{a?.trade_count ?? 0} qualifying trades</span><button className="btn" type="button" onClick={()=>setFiltersExpanded(value=>!value)} aria-expanded={filtersExpanded}>{filtersExpanded?"Collapse filters":"Expand filters"}</button><button className="btn" type="button" onClick={()=>{setAccountId("");setFromDate("");setToDate("");setDatePreset("all");setSymbolFilter("");setSetupFilter("");}}>Reset</button></div></div>
       {filtersExpanded ? <div className="analytics-filter-grid">
