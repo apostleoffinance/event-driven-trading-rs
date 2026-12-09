@@ -1,7 +1,7 @@
 //! Authenticated, demo-only cTrader event ingestion and in-memory read model.
 //! This process is the canonical market-data boundary; the Python worker is only a transport.
 use std::{collections::HashMap, sync::Arc, time::Duration};
-use tokio::sync::RwLock;
+use std::sync::RwLock;
 use serde::Deserialize;
 
 use crate::{error::MarketDataError, instruments::Instrument, model::{Candle,DataClass,ProviderId,ProviderStatus,Timeframe}, provider::{CandleProvider,ProviderRequest}};
@@ -30,7 +30,7 @@ impl CTraderMarketData {
  pub fn new(stale_after:Duration)->Self { Self{state:Arc::new(RwLock::new(State::default())),stale_after} }
  pub async fn ingest(&self,e:CTraderEnvelope,now_ms:i64)->Result<(),String>{
   if e.schema_version!=1 || e.provider!="ctrader" || e.environment!="demo" || !e.read_only || e.account_id.trim().is_empty() || e.instrument.trim().is_empty() || e.event_id.trim().is_empty() || e.occurred_at_ms<=0 {return Err("invalid cTrader event envelope".into())}
-  let mut s=self.state.write().await;
+  let mut s=self.state.write().map_err(|_|\"cTrader state lock poisoned\")?;
   if s.account_id.as_ref().is_some_and(|id|id!=&e.account_id){return Err("cTrader account identity changed; restart the scoped worker".into())}
   match e.event_type.as_str(){
    "market.candle"=>{
@@ -54,11 +54,11 @@ impl CTraderMarketData {
   s.account_id=Some(e.account_id);s.last_event=Some(now_ms);s.connected=true;s.detail=None;Ok(())
  }
  pub async fn health(&self,now_ms:i64)->FeedHealth{
-  let s=self.state.read().await;let age=s.last_event.map(|t|(now_ms-t).max(0));let stale=self.stale_after.as_millis() as i64;
+  let s=self.state.read().expect(\"cTrader state lock poisoned\");let age=s.last_event.map(|t|(now_ms-t).max(0));let stale=self.stale_after.as_millis() as i64;
   let state=if !s.connected{"disconnected"}else if age.is_none_or(|a|a>stale){"stale"}else{"available"};
   FeedHealth{provider:"ctrader",state,environment:"demo",account_id:s.account_id.clone(),last_event_at_ms:s.last_event,age_ms:age,stale_after_ms:stale,detail:s.detail.clone()}
  }
- pub async fn quote(&self,account:&str,instrument:&str)->Option<QuoteSnapshot>{self.state.read().await.quotes.get(&(account.to_owned(),instrument.to_owned())).cloned()}
+ pub async fn quote(&self,account:&str,instrument:&str)->Option<QuoteSnapshot>{self.state.read().expect(\"cTrader state lock poisoned\").quotes.get(&(account.to_owned(),instrument.to_owned())).cloned()}
 }
 pub struct CTraderProvider { data:CTraderMarketData }
 impl CTraderProvider { pub fn new(data:CTraderMarketData)->Self{Self{data}} }
@@ -67,13 +67,13 @@ impl CandleProvider for CTraderProvider{
  fn id(&self)->ProviderId{ProviderId::CTrader}
  fn name(&self)->&'static str{"cTrader demo"}
  fn classification(&self)->DataClass{DataClass::Demo}
- fn status(&self)->ProviderStatus{ProviderStatus::Available}
+ fn status(&self)->ProviderStatus{let s=self.data.state.read().expect(\"cTrader state lock poisoned\");let Some(last)=s.last_event else{return ProviderStatus::Unavailable{reason:\"waiting for first authenticated demo event\".into()}};if !s.connected || chrono::Utc::now().timestamp_millis()-last>self.data.stale_after.as_millis() as i64{return ProviderStatus::Unavailable{reason:\"cTrader demo feed is stale or disconnected\".into()}}ProviderStatus::Available}
  fn supports(&self,i:&Instrument,tf:Timeframe)->Result<(),MarketDataError>{
   if i.asset_class==crate::model::AssetClass::Forex || i.asset_class==crate::model::AssetClass::CryptoSpot {Ok(())}else{Err(MarketDataError::Unsupported{provider:ProviderId::CTrader,reason:"instrument class is not enabled for cTrader demo ingestion".into()})}
  }
  async fn fetch_candles(&self,r:&ProviderRequest)->Result<Vec<Candle>,MarketDataError>{
   let s=self.data.state.read().await;
-  Ok(s.candles.get(&(r.instrument.id.to_owned(),r.timeframe)).cloned().unwrap_or_default())
+  let rows=s.candles.get(&(r.instrument.id.to_owned(),r.timeframe)).cloned().unwrap_or_default();if rows.is_empty(){return Err(MarketDataError::ProviderUnavailable{provider:ProviderId::CTrader,reason:\"no candles received for this instrument/timeframe\".into()})}Ok(rows)
  }
 }
 
