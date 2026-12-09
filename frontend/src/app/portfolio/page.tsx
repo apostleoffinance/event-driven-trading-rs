@@ -128,10 +128,23 @@ export default function PortfolioPage() {
     return Array.from(totals, ([strategyId, pnl]) => ({ strategyId, pnl: pnl.toFixed(2) }));
   }, [closedTrades]);
 
-  const linkedJournalAccountIds = useMemo(() => new Set(journalAccounts.filter(account => account.linked_trading_account_id).map(account => account.account_id)), [journalAccounts]);
-  // The Journal is the unified activity ledger. Broker-imported trades on linked accounts are represented by live broker positions, so only manual Journal trades (and trades in Journal-only accounts) are added here.
-  const journalOpenTrades = useMemo(() => journalTrades.filter(trade => trade.status.toLowerCase() === "open" && (trade.source === "manual" || !linkedJournalAccountIds.has(trade.journal_account_id))), [journalTrades, linkedJournalAccountIds]);
-  const brokerOpenPositions = brokerPositions.length;
+  const journalOpenTrades = useMemo(() => journalTrades.filter(trade => trade.status.toLowerCase() === "open"), [journalTrades]);
+  const linkedTradingAccounts = useMemo(() => new Map(journalAccounts.filter(account => account.linked_trading_account_id).map(account => [account.linked_trading_account_id!, account.account_id])), [journalAccounts]);
+  // Journal is the canonical activity ledger. Count every open Journal trade, then add only broker positions that do not match a linked Journal trade.
+  const brokerOnlyPositions = useMemo(() => brokerPositions.filter(position => {
+    const journalAccountId = linkedTradingAccounts.get(position.accountId);
+    if (!journalAccountId) return true;
+    return !journalOpenTrades.some(trade => {
+      if (trade.journal_account_id !== journalAccountId) return false;
+      const sameSourceId = Boolean(trade.source_trade_id && trade.source_trade_id === position.id);
+      const samePosition = trade.symbol.trim().toUpperCase() === position.instrumentId.trim().toUpperCase()
+        && trade.direction.toLowerCase() === position.side.toLowerCase()
+        && Math.abs(amount(trade.quantity) - amount(position.quantity)) < 0.00000001
+        && Math.abs(amount(trade.entry_price) - amount(position.entryPrice)) < 0.00000001;
+      return sameSourceId || samePosition;
+    });
+  }), [brokerPositions, journalOpenTrades, linkedTradingAccounts]);
+  const brokerOpenPositions = brokerOnlyPositions.length;
   const totalOpenPositions = brokerOpenPositions + journalOpenTrades.length;
   const hasBrokerEquity = brokerPortfolio !== null && amount(brokerPortfolio.totalEquity) > 0;
   const useJournalFallback = !hasBrokerEquity && journalAccounts.length > 0 && singleCurrency;
