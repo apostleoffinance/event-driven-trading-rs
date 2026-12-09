@@ -201,6 +201,8 @@ use rust_decimal::prelude::ToPrimitive;
 pub struct PaperAccountWrite {
     pub name: String,
     pub initial_capital: Decimal,
+    #[serde(default)]
+    pub initial_equity: Option<Decimal>,
     pub environment: AccountEnvironment,
 }
 
@@ -239,7 +241,8 @@ pub async fn create_paper_account(
     let actor_id = principal.user_id;
     let workspace_id = workspace_principal.workspace_id;
     let name = input.name.trim();
-    if name.is_empty() || name.len() > 80 || input.initial_capital <= Decimal::ZERO {
+    let initial_equity = input.initial_equity.unwrap_or(input.initial_capital);
+    if name.is_empty() || name.len() > 80 || input.initial_capital <= Decimal::ZERO || initial_equity <= Decimal::ZERO {
         return error(
             StatusCode::BAD_REQUEST,
             "invalid_account",
@@ -270,7 +273,7 @@ pub async fn create_paper_account(
         input.environment,
         now,
     );
-    let account_state = match AccountState::new(account_id.clone(), input.initial_capital, now) {
+    let mut account_state = match AccountState::new(account_id.clone(), input.initial_capital, now) {
         Ok(state) => state,
         Err(_) => {
             return error(
@@ -280,6 +283,8 @@ pub async fn create_paper_account(
             );
         }
     };
+    account_state.equity = initial_equity;
+    account_state.peak_equity = input.initial_capital.max(initial_equity);
     if state
         .store
         .create_paper_account_for_owner_in_workspace(
@@ -303,7 +308,7 @@ pub async fn create_paper_account(
             "id":account_id.as_str(),"name":name,"type":"Simulated","venueId":"simulated",
             "venueName":"Paper Simulator","environment":input.environment,"environmentVerification":"UNVERIFIED",
             "environmentRevision":1,"environmentVerifiedAt":null,"environmentVerifiedBy":null,"balance":dec(input.initial_capital),
-            "equity":dec(input.initial_capital),"availableCapital":dec(input.initial_capital),
+            "equity":dec(initial_equity),"availableCapital":dec(initial_equity),
             "dailyPnl":"0","unrealizedPnl":"0","realizedPnl":null,"drawdownPct":0.0,
             "openPositionCount":0,"status":"Active","riskStatus":"WARNING","connectionStatus":"UNKNOWN"
         }})),
@@ -1194,9 +1199,11 @@ mod tests {
         let complete = serde_json::from_value::<PaperAccountWrite>(serde_json::json!({
             "name": "Paper test",
             "initial_capital": "1000",
+            "initial_equity": "5000",
             "environment": "PAPER"
         }));
         assert!(complete.is_ok());
+        assert_eq!(complete.unwrap().initial_equity, Some(Decimal::from(5000)));
         let missing = serde_json::from_value::<PaperAccountWrite>(serde_json::json!({
             "name": "Paper test",
             "initial_capital": "1000"
