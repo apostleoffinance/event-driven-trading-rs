@@ -62,6 +62,8 @@ class DemoReadOnlySession:
                 ProtoOASpotEvent,
                 ProtoOAGetTrendbarsRes,
                 ProtoOATraderUpdatedEvent,
+                ProtoOAAccountDisconnectEvent,
+                ProtoOAAccountsTokenInvalidatedEvent,
                 ProtoOATraderReq,
                 ProtoOASymbolsListReq,
                 ProtoOAGetTrendbarsReq,
@@ -136,6 +138,21 @@ class DemoReadOnlySession:
                     "type": "connector.error",
                     "code": str(getattr(payload, "errorCode", "unknown")),
                 })
+            elif payload_type == ProtoOAAccountDisconnectEvent().payloadType:
+                if int(payload.ctidTraderAccountId) == self.account_id:
+                    self._authorized = False
+                    self._on_message({
+                        "type": "connector.status",
+                        "state": "account_disconnected",
+                    })
+            elif payload_type == ProtoOAAccountsTokenInvalidatedEvent().payloadType:
+                if self.account_id in {int(value) for value in payload.ctidTraderAccountIds}:
+                    self._authorized = False
+                    self._on_message({
+                        "type": "connector.status",
+                        "state": "token_invalidated",
+                        "action_required": "refresh_token_then_reauthorize",
+                    })
             elif payload_type == ProtoOATraderRes().payloadType:
                 self._emit_account_snapshot(account_snapshot(payload.trader))
             elif payload_type == ProtoOATraderUpdatedEvent().payloadType:
@@ -324,6 +341,15 @@ class DemoReadOnlySession:
         if not access_token.strip():
             raise ValueError("access token is required")
         self._token = access_token
+
+    def reauthorize_account(self) -> None:
+        """Re-authorize after a token rotation or server-side account disconnect."""
+        if self._client is None:
+            raise RuntimeError("cTrader transport is not connected")
+        request = self._messages["ProtoOAAccountAuthReq"]()
+        request.ctidTraderAccountId = self.account_id
+        request.accessToken = self._token
+        self._client.send(request).addErrback(self._failed)
 
     def stop(self) -> None:
         self._authorized = False
