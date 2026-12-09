@@ -1097,3 +1097,25 @@
 .analytics-page .performance-report-profit-bars>i>span { display:block; height:100%; border-radius:inherit; background:#18c58b; }
 .analytics-page .performance-report-profit-bars>i.loss { background:rgba(240,113,118,.13); }
 .analytics-page .performance-report-profit-bars>i.loss>span { background:#f07176; }
+
+
+/* Keep the report action in the same horizontal workspace navigation as Calendar. */
+.analytics-page .analytics-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.analytics-page .analytics-report-tab {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  color: var(--text-primary, var(--text));
+  white-space: nowrap;
+}
+.analytics-page .analytics-report-tab:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
