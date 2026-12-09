@@ -969,3 +969,52 @@
 @media (prefers-reduced-motion: reduce) {
   .analytics-page .analytics-tab { transition: none; }
 }
+
+
+/* Downloadable Trading Performance Report — EdgeNest brand treatment. */
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
+.analytics-page .analytics-report-section { margin: 0 0 18px; }
+.analytics-page .analytics-report-section > .analytics-section-heading { align-items: center; margin: 0 2px 10px; }
+.analytics-page .analytics-report-section > .analytics-section-heading h2 { margin: 4px 0; color: var(--text); font: 700 18px/1.3 'Manrope', sans-serif; letter-spacing: -.03em; }
+.analytics-page .analytics-report-section > .analytics-section-heading p { margin: 4px 0 0; color: var(--text-muted); font-size: 11px; }
+.analytics-page .analytics-report-source { border: 1px solid rgba(255,150,0,.32); border-radius: 5px; padding: 7px 10px; color: #ffb84d; background: rgba(255,150,0,.07); font: 10px var(--font-mono); }
+.analytics-page .performance-report { margin: 0; padding: 18px; border: 1px solid #263e50; border-radius: 9px; color: #eaf2fa; background: linear-gradient(145deg,#101923 0%,#0b121a 72%,#0a1017 100%); box-shadow: 0 8px 24px rgba(0,0,0,.18); font-family: 'Manrope',sans-serif; }
+.analytics-page .performance-report-header { padding-bottom: 13px; border-bottom: 1px solid #263747; }
+.analytics-page .performance-report-brand strong,.analytics-page .performance-report-brand h2 { color: #f2f6fb; font-family: 'Manrope',sans-serif; }
+.analytics-page .performance-report-brand strong { font-size: 18px; }
+.analytics-page .performance-report-brand h2 { font-size: 14px; font-weight: 650; }
+.analytics-page .performance-report-brand i { border-color: #344b5d; }
+.analytics-page .performance-report-mark { color: #08111b; background: linear-gradient(135deg,#ffb13b,#ff8500); }
+.analytics-page .performance-report-export button,.analytics-page .performance-report-period button,.analytics-page .performance-report-tabs button { border: 1px solid #30485b; border-radius: 5px; color: #d9e6f1; background: #111e2a; font: 600 10px 'Manrope',sans-serif; }
+.analytics-page .performance-report-export button:hover,.analytics-page .performance-report-period button:hover { border-color: #ff9600; color: #ffb84d; }
+.analytics-page .performance-report-toolbar { border-color: #2b4051; border-radius: 6px; background: #0d1822; }
+.analytics-page .performance-report-period>span,.analytics-page .performance-report-date { color: #9eb2c4; }
+.analytics-page .performance-report-period>strong,.analytics-page .performance-report-date input { color: #edf4fa; font-family: 'Manrope',sans-serif; }
+.analytics-page .performance-report-date { border-color: #30485b; border-radius: 5px; }
+.analytics-page .performance-report-tabs { border-radius: 5px; background: #142433; }
+.analytics-page .performance-report-tabs button.active { color: #101720; background: #ff9600; }
+.analytics-page .performance-report-kpis article { border-color: #2b4051; border-radius: 7px; background: #111d28; }
+.analytics-page .performance-report-kpis article>span { color: #9db0c0; font: 600 9px 'Manrope',sans-serif; }
+.analytics-page .performance-report-kpis article>strong { color: #eef4fa; font-family: 'Manrope',sans-serif; }
+.analytics-page .performance-report-kpis .performance-report-total { border-color: #164c68; background: linear-gradient(120deg,#0b3a5b,#08283e 72%,#071c2c); }
+.analytics-page .performance-report-kpis .performance-report-total>strong { color: #18c58b; }
+.analytics-page .performance-report-grid { grid-template-columns: minmax(0,1.2fr) minmax(280px,.95fr); }
+.analytics-page .performance-report-calendar,.analytics-page .performance-report-equity,.analytics-page .performance-report-summary { border-color: #2b4051; border-radius: 7px; background: #101b26; }
+.analytics-page .performance-report-section-title { color: #ff9600; }
+.analytics-page .performance-report-section-title h3 { color: #eaf2fa; font: 650 13px 'Manrope',sans-serif; }
+.analytics-page .performance-report-weekdays span { color: #b7c7d4; background: #172838; font-family: 'Manrope',sans-serif; }
+.analytics-page .performance-report-days>button { border-color: #2b4051; border-radius: 4px; background: #14212d; color: #e8f0f6; }
+.analytics-page .performance-report-days>button small { color: #9db0c0; }
+.analytics-page .performance-report-days>button.empty,.analytics-page .performance-report-months button.empty { background: #14212d; }
+.analytics-page .performance-report-days>button.positive,.analytics-page .performance-report-months button.positive { border-color: rgba(24,197,139,.28); background: rgba(24,197,139,.09); }
+.analytics-page .performance-report-days>button.negative,.analytics-page .performance-report-months button.negative { border-color: rgba(240,113,118,.28); background: rgba(240,113,118,.09); }
+.analytics-page .performance-report-calendar-footer { color: #9db0c0; }
+.analytics-page .performance-report-empty,.analytics-page .performance-report-footnote { color: #8fa3b4; }
+.analytics-page .performance-report-summary-row { border-color: #263747; color: #b9c8d4; }
+.analytics-page .performance-report-summary-row b { color: #eaf2fa; }
+@media (max-width: 760px) {
+  .analytics-page .performance-report { padding: 12px; }
+  .analytics-page .performance-report-grid { grid-template-columns: 1fr; }
+  .analytics-page .performance-report-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .analytics-page .performance-report-kpis .performance-report-total { grid-column: 1 / -1; }
+}
