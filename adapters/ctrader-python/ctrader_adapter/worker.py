@@ -28,6 +28,17 @@ def run()->None:
         if reactor.running:break
         time.sleep(0.05)
     if not reactor.running:raise RuntimeError("Twisted reactor failed to start")
+    def on_reactor_thread(fn,*args):
+        completed=threading.Event()
+        failure=[]
+        def invoke():
+            try:fn(*args)
+            except Exception as exc:failure.append(exc)
+            finally:completed.set()
+        reactor.callFromThread(invoke)
+        if not completed.wait(10):raise RuntimeError("Twisted reactor command timed out")
+        if failure:raise RuntimeError("Twisted reactor command failed") from None
+
     stop=asyncio.Event()
     force_refresh=asyncio.Event()
     loop=asyncio.new_event_loop();asyncio.set_event_loop(loop)
@@ -48,7 +59,7 @@ def run()->None:
                     current=await manager.refresh_if_needed()
                     if current is not tokens:store.save(current)
                     session=DemoReadOnlySession(config,secret,current.access_token,account_id,on_sdk_event)
-                    session.start()
+                    on_reactor_thread(session.start)
                     # SDK/Twisted reactor owns its own lifecycle; this supervisor
                     # observes worker health and rotates tokens before expiry.
                     while not stop.is_set():
@@ -59,14 +70,19 @@ def run()->None:
                         else:
                             refreshed=await manager.refresh_if_needed()
                         if refreshed.refresh_token!=current.refresh_token:
-                            store.save(refreshed);session.update_access_token(refreshed.access_token);session.reauthorize_account();current=refreshed
+                            store.save(refreshed)
+                            on_reactor_thread(session.update_access_token,refreshed.access_token)
+                            on_reactor_thread(session.reauthorize_account)
+                            current=refreshed
                         if transport.pending>1800:raise RuntimeError("Rust event transport backpressure threshold reached")
                         if not transport.healthy:raise RuntimeError("Rust event transport stopped after delivery failure")
                 except Exception:
                     if stop.is_set():break
                     await asyncio.sleep(5)
                 finally:
-                    if session:session.stop();session=None
+                    if session:
+                        on_reactor_thread(session.stop)
+                        session=None
         finally:
             transport.close()
             if reactor.running:reactor.callFromThread(reactor.stop)
