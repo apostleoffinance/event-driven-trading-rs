@@ -69,10 +69,10 @@ export function PortfolioBreakdown({
         <div className="portfolio-exposure-intro">
           <span className="portfolio-exposure-mark"><Layers3 size={30}/></span>
           <div><span className="portfolio-eyebrow">EXPOSURE</span><h2>Portfolio Exposure</h2><p>Open positions combine Journal activity and connected broker positions; monetary exposure uses broker valuations.</p></div>
-          <div className="portfolio-exposure-note"><Activity size={18}/><span><b>{exposureAvailable ? "Journal + broker view" : "Journal-ledger view"}</b><small>{exposureAvailable ? "Position count includes eligible Journal trades and live broker positions. Exposure values use broker-reported valuations." : "Open Journal trades are counted; broker-valued monetary exposure is unavailable."}</small></span></div>
+          <div className="portfolio-exposure-note"><Activity size={18}/><span><b>{exposureAvailable ? "Journal + broker view" : "Journal-ledger view"}</b><small>{exposureAvailable ? "Journal is the canonical position ledger; unmatched live broker positions are added once. Monetary exposure uses broker-reported valuations." : "Open Journal trades are counted; broker-valued monetary exposure is unavailable."}</small></span></div>
         </div>
         <div className="portfolio-exposure-metrics">
-          <div><span><Layers3 size={19}/> Open positions</span><strong>{openPositions}</strong><small>{brokerOpenPositions} broker · {journalOpenPositions} Journal-only/manual</small></div>
+          <div><span><Layers3 size={19}/> Open positions</span><strong>{openPositions}</strong><small>{journalOpenPositions} Journal · {brokerOpenPositions} broker-only</small></div>
           <div><span><BarChart3 size={19}/> Gross exposure</span><strong>{exposureAvailable ? formatPerformanceValue(grossExposure,currency,mode) : "—"}</strong></div>
           <div><span><Scale size={19}/> Net exposure</span><strong>{exposureAvailable ? formatPerformanceValue(netExposure,currency,mode) : "—"}</strong></div>
           <small>{exposureAvailable ? `Broker-valued exposure · ${exposurePct.toFixed(1)}% of equity` : journalOpenPositions > 0 ? "Journal open trades are counted; monetary exposure needs broker valuation or instrument contract specifications." : "No broker valuation available. Journal open trades are included in the position count."}</small>
