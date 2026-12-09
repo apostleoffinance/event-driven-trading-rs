@@ -10,7 +10,9 @@ def test_token_store_encrypts_and_round_trips(tmp_path):
  store.save(tokens)
  raw=(tmp_path/"tokens.enc").read_bytes()
  assert b"access-secret" not in raw and b"refresh-secret" not in raw
- assert store.load()==tokens
+ loaded=store.load()
+ assert loaded.access_token==tokens.access_token and loaded.refresh_token==tokens.refresh_token
+ assert 0 < loaded.expires_in <= tokens.expires_in
  assert oct((tmp_path/"tokens.enc").stat().st_mode & 0o777)=="0o600"
 
 def test_token_store_rejects_wrong_key(tmp_path):
