@@ -54,7 +54,7 @@ export function TradingPerformanceReport({trades,currency,initialBalance}:Props)
   if(period==="monthly"){
     const firstDay=(new Date(anchor.getFullYear(),anchor.getMonth(),1).getDay()+6)%7;
     const daysInMonth=new Date(anchor.getFullYear(),anchor.getMonth()+1,0).getDate();
-    const cellW=88,cellH=62,gap=5,startX=62,startY=404;
+    const cellW=88,cellH=53,gap=4,startX=62,startY=404;
     ["MON","TUE","WED","THU","FRI","SAT","SUN"].forEach((dayName,index)=>text(dayName,startX+index*(cellW+gap)+cellW/2,startY+15,10,"#9db0c0","700","center"));
     for(let dayNumber=1;dayNumber<=daysInMonth;dayNumber++){
       const position=firstDay+dayNumber-1,col=position%7,row=Math.floor(position/7);
@@ -62,8 +62,8 @@ export function TradingPerformanceReport({trades,currency,initialBalance}:Props)
       const value=days.get(keyOf(new Date(anchor.getFullYear(),anchor.getMonth(),dayNumber)));
       rounded(x,y,cellW,cellH,value?(value.pnl>=0?"#12352d":"#351f25"):"#10283a",7);
       text(String(dayNumber),x+9,y+18,11,"#eaf2fa","700");
-      if(value){text((value.pnl>=0?"+":"")+formatValue(value.pnl),x+9,y+39,10,value.pnl>=0?"#18c58b":"#f07176","700","left",cellW-16);text(value.count+" trades",x+9,y+54,9,"#9db0c0","400");}
-      else text("—",x+9,y+43,11,"#8293a5");
+      if(value){text((value.pnl>=0?"+":"")+formatValue(value.pnl),x+9,y+36,10,value.pnl>=0?"#18c58b":"#f07176","700","left",cellW-16);text(value.count+" trades",x+9,y+48,9,"#9db0c0","400");}
+      else text("—",x+9,y+40,11,"#8293a5");
     }
     const legendY=795;
     [["#18c58b","Profitable"],["#f07176","Losing"],["#8293a5","No trades"]].forEach((item,index)=>{const x=64+index*150;rounded(x,legendY-8,9,9,item[0],3);text(item[1],x+16,legendY,10,"#9db0c0");});
