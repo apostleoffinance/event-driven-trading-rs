@@ -1245,6 +1245,7 @@ mod tests {
             venue_name: "Simulator".into(),
             venue_enabled: false,
             label: None,
+            starting_capital: Decimal::ZERO,
             balance: Decimal::ZERO,
             equity: Decimal::ZERO,
             used_margin: Decimal::ZERO,
