@@ -2,7 +2,6 @@
 
 import dynamic from "next/dynamic";
 import { useMemo } from "react";
-import { useTheme } from "@/features/theme/ThemeProvider";
 import { formatMoney, formatNumber, moneyToNumber } from "@/lib/format";
 import type { EquityPoint } from "@/types/domain";
 import { usePerformanceDisplay } from "@/features/performance/PerformanceDisplayProvider";
@@ -18,7 +17,6 @@ function readCssVar(name: string, fallback: string): string {
 }
 
 export function EquityChart({ series }: { series: EquityPoint[] }) {
-  const { theme } = useTheme();
   const { mode } = usePerformanceDisplay();
 
   const option = useMemo(() => {
@@ -28,6 +26,7 @@ export function EquityChart({ series }: { series: EquityPoint[] }) {
     const axis = readCssVar("--chart-axis", "#2a3340");
     const line = readCssVar("--chart-line", "#4b93ff");
     const dd = readCssVar("--chart-dd", "#ef6b78");
+    const area = readCssVar("--chart-area", "rgba(8,67,96,0.18)");
 
     const base = series.length ? moneyToNumber(series[0].equity) : 0;
     const equityValues = series.map(point => moneyToNumber(point.equity));
@@ -77,10 +76,7 @@ export function EquityChart({ series }: { series: EquityPoint[] }) {
           data: mode==="percentage" ? equityValues.map(value=>base>0?((value-base)/base)*100:null) : equityValues,
           lineStyle: { color: line, width: 2 },
           areaStyle: {
-            color:
-              theme === "light"
-                ? "rgba(31,111,235,0.08)"
-                : "rgba(75,147,255,0.1)",
+            color: area,
           },
         },
         {
@@ -94,7 +90,7 @@ export function EquityChart({ series }: { series: EquityPoint[] }) {
         },
       ],
     };
-  }, [series, theme, mode]);
+  }, [series, mode]);
 
   return (
     <ReactECharts

@@ -9,12 +9,12 @@
   color-scheme: dark;
 
   /* Neutral trading-terminal surfaces */
-  --bg-0: #090a0d;
-  --bg-1: #121418;
-  --bg-2: #181c22;
-  --bg-3: #202630;
-  --border: #252b34;
-  --border-strong: #35404d;
+  --bg-0: #06111c;
+  --bg-1: #091a29;
+  --bg-2: #0c2233;
+  --bg-3: #102b3e;
+  --border: #1d394d;
+  --border-strong: #315570;
 
   /* Typography */
   --text: #f2f4f7;
@@ -22,7 +22,7 @@
   --text-dim: #737d8a;
 
   /* Restrained EdgeNest blue identity */
-  --accent: #6f869e;
+  --accent: #6f9bb7;
   --accent-soft: rgba(49, 85, 112, 0.22);
   --edgenest-blue-deep: #06111c;
   --edgenest-blue-midnight: #081f32;
@@ -41,27 +41,27 @@
   --paper: #d6a24b;
 
   /* Shell and chart surfaces */
-  --topbar-bg: rgba(9, 10, 13, 0.94);
+  --topbar-bg: rgba(6, 17, 28, 0.94);
   --shell-glow: transparent;
   --chart-muted: #a1a8b3;
   --chart-dim: #737d8a;
   --chart-grid: #252b34;
   --chart-axis: #35404d;
-  --chart-line: #6f869e;
+  --chart-line: #4d87a8;
   --chart-dd: #e16e75;
 
   /* Signature gradient: reserved for account and portfolio highlights. */
   --edgenest-gradient-account: linear-gradient(
     115deg,
-    #6f869e 0%,
-    #315570 30%,
-    #084360 58%,
+    #16364b 0%,
+    #0c2b40 34%,
+    #084360 66%,
     #06111c 100%
   );
   --edgenest-gradient-highlight: linear-gradient(
     135deg,
-    rgba(111, 134, 158, 0.16),
-    rgba(8, 67, 96, 0.08) 52%,
+    rgba(49, 85, 112, 0.14),
+    rgba(8, 67, 96, 0.07) 52%,
     transparent 100%
   );
   --edgenest-shadow-card: 0 10px 28px rgba(0, 0, 0, 0.18);
@@ -284,4 +284,220 @@
   display: flex;
   align-items: center;
   gap: 2px;
+}
+
+
+/* EdgeNest unified visual finish: restrained navy surfaces, soft blue depth and amber details. */
+:root,
+[data-theme="dark"] {
+  --chart-area: rgba(8, 67, 96, 0.22);
+  --chart-positive: #18a66a;
+  --chart-negative: #e16e75;
+}
+
+.app-shell,
+.main,
+.sidebar {
+  background-color: var(--bg-0);
+}
+.sidebar {
+  background-image: linear-gradient(180deg, rgba(8, 31, 50, 0.42), transparent 38%);
+}
+.topbar {
+  background: var(--topbar-bg);
+  border-bottom-color: var(--border);
+}
+.panel,
+.metric-card,
+.analytics-page .panel {
+  background-color: var(--bg-1);
+  border-color: var(--border);
+  box-shadow: none;
+}
+.panel:hover,
+.metric-card:hover,
+.surface-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+}
+.nav-link.active,
+.tab.active,
+.analytics-page .analytics-tab.active {
+  background: linear-gradient(110deg, rgba(49, 85, 112, 0.25), rgba(8, 67, 96, 0.12));
+  border-color: rgba(49, 85, 112, 0.58);
+}
+.btn-primary,
+button.primary {
+  background: linear-gradient(110deg, #315570, #084360);
+  border-color: #315570;
+}
+
+/* Dashboard: feature surfaces get a subtle navy wash; ordinary cards stay quiet. */
+.dashboard-workspace .dashboard-kpi,
+.dashboard-workspace .dashboard-kpi-card,
+.dashboard-workspace .dashboard-performance-card,
+.dashboard-workspace .dashboard-chart-panel,
+.dashboard-workspace .dashboard-risk-card,
+.dashboard-workspace .dashboard-panel {
+  background: linear-gradient(145deg, rgba(12, 34, 51, 0.94), rgba(8, 26, 41, 0.98));
+  border-color: var(--border);
+}
+.dashboard-workspace .dashboard-kpi:first-child,
+.dashboard-workspace .dashboard-kpi-card:first-child {
+  background: linear-gradient(125deg, rgba(8, 67, 96, 0.42), rgba(8, 31, 50, 0.94) 72%);
+  border-color: rgba(49, 85, 112, 0.7);
+}
+.dashboard-workspace .dashboard-eyebrow,
+.dashboard-workspace .dashboard-section-eyebrow {
+  color: #c58a35;
+}
+
+/* Portfolio: remove the oversized bright-blue treatment while preserving hierarchy. */
+.portfolio-workspace .gradient-account-card,
+.portfolio-workspace > .grid-kpi > .portfolio-brand-card {
+  background: linear-gradient(132deg, #102b3e 0%, #0a2031 58%, #06111c 100%);
+  border-color: rgba(49, 85, 112, 0.58);
+}
+.portfolio-workspace > .grid-kpi > .portfolio-brand-card--realized,
+.portfolio-workspace > .grid-kpi > .portfolio-brand-card--unrealized,
+.portfolio-workspace > .grid-kpi > .portfolio-brand-card--return {
+  background: linear-gradient(145deg, #0c2233, #081a29 76%, #06111c);
+}
+.portfolio-workspace .portfolio-exposure-banner {
+  border-color: rgba(49, 85, 112, 0.68);
+  background:
+    radial-gradient(ellipse at 84% 110%, rgba(8, 67, 96, 0.2), transparent 48%),
+    linear-gradient(120deg, #0b2030 0%, #081a29 65%, #06111c 100%);
+}
+.portfolio-workspace .portfolio-exposure-banner::after {
+  border-color: var(--edgenest-amber);
+  opacity: 0.52;
+}
+.portfolio-workspace .portfolio-insight-card,
+.portfolio-workspace .portfolio-equity-panel,
+.portfolio-workspace .portfolio-journal-panel {
+  background: linear-gradient(145deg, #0c2233, #081a29 78%, #06111c);
+  border-color: var(--border);
+}
+.portfolio-workspace .portfolio-exposure-mark,
+.portfolio-workspace .portfolio-insight-icon--orange {
+  color: #d6a24b;
+  border-color: rgba(152, 89, 12, 0.45);
+  background: linear-gradient(145deg, rgba(152, 89, 12, 0.16), rgba(152, 89, 12, 0.035));
+}
+.portfolio-workspace .portfolio-eyebrow,
+.portfolio-workspace .portfolio-exposure-note {
+  color: #d6a24b;
+}
+
+/* Trading Performance Report: bring the downloadable/export view into the app's dark brand. */
+.performance-report {
+  color: var(--text);
+  background: linear-gradient(145deg, #0b2030, #06111c 82%);
+  border-color: var(--border);
+  box-shadow: var(--edgenest-shadow-card);
+}
+.performance-report-brand strong,
+.performance-report-section-title,
+.performance-report-day-detail > strong {
+  color: #d6a24b;
+}
+.performance-report-brand i {
+  border-color: var(--border-strong);
+}
+.performance-report-mark {
+  color: #f2f4f7;
+  background: linear-gradient(145deg, #315570, #084360);
+  border: 1px solid rgba(214, 162, 75, 0.45);
+}
+.performance-report-toolbar,
+.performance-report-calendar,
+.performance-report-equity,
+.performance-report-summary,
+.performance-report-kpis article {
+  color: var(--text);
+  background: #091a29;
+  border-color: var(--border);
+}
+.performance-report-kpis article > span,
+.performance-report-period > span,
+.performance-report-summary-row,
+.performance-report-days > button small,
+.performance-report-footnote,
+.performance-report-calendar-footer {
+  color: var(--text-muted);
+}
+.performance-report-kpis article > strong,
+.performance-report-summary-row b,
+.performance-report-period > strong,
+.performance-report-section-title h3,
+.performance-report-days > button b {
+  color: var(--text);
+}
+.performance-report-kpis .performance-report-total {
+  background: linear-gradient(125deg, #12364c, #084360 65%, #06111c);
+  border-color: rgba(49, 85, 112, 0.8);
+}
+.performance-report-kpis .performance-report-total > strong {
+  color: var(--positive);
+}
+.performance-report-export button,
+.performance-report-period button,
+.performance-report-tabs button,
+.performance-report-date {
+  color: var(--text);
+  background: #0c2233;
+  border-color: var(--border-strong);
+}
+.performance-report-tabs {
+  background: #06111c;
+}
+.performance-report-tabs button.active {
+  color: #f2f4f7;
+  background: #315570;
+}
+.performance-report-date input {
+  color: var(--text);
+}
+.performance-report-weekdays span {
+  color: var(--text-muted);
+  background: #102b3e;
+}
+.performance-report-days > button {
+  color: var(--text);
+  background: #0c2233;
+  border-color: var(--border);
+}
+.performance-report-days > button.positive,
+.performance-report-months button.positive {
+  background: rgba(24, 166, 106, 0.12);
+  border-color: rgba(24, 166, 106, 0.28);
+}
+.performance-report-days > button.positive strong,
+.performance-report-months button.positive strong,
+.positive-text {
+  color: var(--positive) !important;
+}
+.performance-report-days > button.negative,
+.performance-report-months button.negative {
+  background: rgba(225, 110, 117, 0.12);
+  border-color: rgba(225, 110, 117, 0.28);
+}
+.performance-report-days > button.negative strong,
+.performance-report-months button.negative strong,
+.negative-text {
+  color: var(--negative) !important;
+}
+.performance-report-days > button.empty,
+.performance-report-months button.empty {
+  background: #0a1e2d;
+}
+.performance-report-summary-row {
+  border-bottom-color: var(--border);
+}
+.performance-report-calendar-footer i { background: var(--positive); }
+.performance-report-calendar-footer i.loss { background: var(--negative); }
+.performance-report-calendar-footer i.none { background: var(--text-dim); }
+
+[data-theme="light"] {
+  --chart-area: rgba(49, 85, 112, 0.1);
 }
