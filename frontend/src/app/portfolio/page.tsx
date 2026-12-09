@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { EquityChart } from "@/components/charts/EquityChart";
+import { DrawdownChart, EquityChart } from "@/components/charts/EquityChart";
 import { Metric } from "@/components/data-display/Metric";
 import { InfoTooltip } from "@/components/data-display/InfoTooltip";
 import { GradientAccountCard } from "@/components/data-display/GradientAccountCard";
@@ -200,6 +200,10 @@ export default function PortfolioPage() {
       <div className="panel portfolio-equity-panel" style={{ marginTop: 12 }}>
         <div className="panel-title">EQUITY CURVE</div>
         {equitySeries.length > 0 ? <EquityChart series={equitySeries} /> : <p className="metric-sub">No historical equity series is available yet.</p>}
+      </div>
+      <div className="panel portfolio-equity-panel portfolio-drawdown-panel" style={{ marginTop: 12 }}>
+        <div className="panel-title">DRAWDOWN</div>
+        {equitySeries.length > 0 ? <DrawdownChart series={equitySeries} /> : <p className="metric-sub">No historical drawdown series is available yet.</p>}
       </div>
       {journalAccounts.length > 0 && singleCurrency && useJournalFallback ? (
         <p className="metric-sub">Journal portfolio: {formatPerformanceValue(journalInitial.toFixed(2),currency!,performanceMode)} starting balance · {formatPerformanceValue(journalRealized.toFixed(2),currency!,performanceMode,{percentage:journalInitial>0?(journalRealized/journalInitial)*100:null})} realized P&L · {closedTrades.length} closed trades included in the equity curve.</p>
