@@ -38,7 +38,7 @@ export default function AccountsPage() {
 
   const featuredAccount = data.find((account)=>account.id===selectedExecutionAccountId) ?? data[0];
   const decommissionMutation = useMutation({
-    mutationFn: (input: {id:string;confirmationName:string;reason:string}) => apiRequest<void>(`/api/v1/trading/accounts/${encodeURIComponent(input.id)}/decommission`, { method:'DELETE', service:'trading', body:JSON.stringify({confirmation_name:input.confirmationName,reason:input.reason}) }),
+    mutationFn: (input: {id:string;confirmationName:string;reason:string}) => apiRequest<void>(`/api/v1/trading/accounts/${encodeURIComponent(input.id)}/decommission`, { method:'DELETE', body:JSON.stringify({confirmation_name:input.confirmationName,reason:input.reason}) }),
     onSuccess: async () => { await queryClient.invalidateQueries({queryKey:['accounts']}); await queryClient.invalidateQueries({queryKey:['portfolio']}); await queryClient.invalidateQueries({queryKey:['positions']}); await queryClient.invalidateQueries({queryKey:['orders']}); setSelectedExecutionAccountId(''); }
   });
   const confirmExecutionAccountRemoval = () => {
