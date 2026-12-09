@@ -124,6 +124,7 @@ struct AccountRow {
     venue_name: String,
     venue_enabled: bool,
     label: Option<String>,
+    starting_capital: Decimal,
     balance: Decimal,
     equity: Decimal,
     used_margin: Decimal,
@@ -145,7 +146,7 @@ async fn account_rows(
     sqlx::query_as::<_,AccountRow>(r#"
         SELECT a.id,a.account_type,a.environment,a.environment_verification,a.environment_revision,
                a.environment_verified_at,a.environment_verified_by,a.status,a.venue_id,v.name AS venue_name,v.enabled AS venue_enabled,
-               a.label,s.balance,s.equity,s.used_margin,s.open_position_count,
+               a.label,a.starting_capital,s.balance,s.equity,s.used_margin,s.open_position_count,
                s.daily_realized_pnl,(SELECT ps.realized_pnl FROM performance_snapshots ps WHERE ps.account_id=a.id ORDER BY ps.captured_at DESC LIMIT 1) AS realized_pnl,
                s.peak_equity,s.kill_switch,s.updated_at
         FROM organization_account_entitlements g
@@ -186,7 +187,7 @@ fn account_json(a: AccountRow) -> serde_json::Value {
         "type":status_case(&a.account_type),"venueId":a.venue_id,"venueName":a.venue_name,
         "environment":a.environment,"environmentVerification":a.environment_verification,
         "environmentRevision":a.environment_revision,"environmentVerifiedAt":a.environment_verified_at,
-        "environmentVerifiedBy":a.environment_verified_by,"balance":dec(a.balance),"equity":dec(a.equity),
+        "environmentVerifiedBy":a.environment_verified_by,"startingCapital":dec(a.starting_capital),"balance":dec(a.balance),"equity":dec(a.equity),
         "availableCapital":dec((a.equity-a.used_margin).max(Decimal::ZERO)),
         "dailyPnl":dec(a.daily_realized_pnl),"unrealizedPnl":dec(a.equity-a.balance),
         "realizedPnl":a.realized_pnl.map(dec),"drawdownPct":drawdown,
@@ -352,6 +353,78 @@ pub async fn account(
     }
 }
 
+
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaperAccountUpdate {
+    pub name: String,
+    pub capital: Decimal,
+    pub equity: Decimal,
+}
+
+/// Update manually managed PAPER account capital and equity.
+pub async fn update_paper_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<PaperAccountUpdate>,
+) -> Response {
+    let principal = match crate::organizations_api::authorize(
+        &state, &headers, crate::organizations_api::Permission::Owner
+    ).await {
+        Ok(v) => v,
+        Err(response) => return response,
+    };
+    let workspace = match crate::workspace_api::principal(&state, &headers).await {
+        Ok(v) => v,
+        Err(response) => return response,
+    };
+    if workspace.organization_id != principal.organization_id || workspace.user_id != principal.user_id {
+        return not_found();
+    }
+    if !workspace.can_trade {
+        return error(StatusCode::FORBIDDEN, "workspace_permission_denied", "Workspace role does not permit account updates");
+    }
+    let name = input.name.trim();
+    if name.is_empty() || name.len() > 80 || input.capital <= Decimal::ZERO || input.equity <= Decimal::ZERO {
+        return error(StatusCode::BAD_REQUEST, "invalid_account", "Name must be 1–80 characters and capital and equity must be positive.");
+    }
+
+    let mut tx = match state.store.pool().begin().await {
+        Ok(tx) => tx,
+        Err(_) => return internal(),
+    };
+    let account = sqlx::query_as::<_, (String, Option<String>)>(
+        "SELECT a.account_type,a.environment FROM accounts a JOIN organization_account_entitlements g ON g.account_id=a.id WHERE a.id=$1 AND g.organization_id=$2 AND g.status='ACTIVE' FOR UPDATE OF a,g"
+    ).bind(&id).bind(&principal.organization_id).fetch_optional(&mut *tx).await;
+    let Some((account_type, environment)) = (match account {
+        Ok(v) => v,
+        Err(_) => return internal(),
+    }) else { return not_found(); };
+
+    if account_type != "simulated" || environment.as_deref() != Some("PAPER") {
+        return error(StatusCode::CONFLICT, "account_not_manually_editable", "Only manually managed PAPER accounts can be edited. Broker-connected accounts are updated from their broker.");
+    }
+    let assigned: bool = match sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM workspace_account_assignments WHERE account_id=$1 AND organization_id=$2 AND workspace_id=$3)"
+    ).bind(&id).bind(&principal.organization_id).bind(&workspace.workspace_id).fetch_one(&mut *tx).await {
+        Ok(v) => v,
+        Err(_) => return internal(),
+    };
+    if !assigned { return not_found(); }
+
+    if sqlx::query("UPDATE accounts SET label=$2,starting_capital=$3 WHERE id=$1")
+        .bind(&id).bind(name).bind(input.capital).execute(&mut *tx).await.is_err() {
+        return internal();
+    }
+    if sqlx::query("UPDATE account_states SET balance=$2,equity=$3,peak_equity=GREATEST(peak_equity,$3),updated_at=$4 WHERE account_id=$1")
+        .bind(&id).bind(input.capital).bind(input.equity).bind(Utc::now()).execute(&mut *tx).await.is_err() {
+        return internal();
+    }
+    if tx.commit().await.is_err() { return internal(); }
+    Json(serde_json::json!({"data":{"id":id,"name":name,"startingCapital":dec(input.capital),"balance":dec(input.capital),"equity":dec(input.equity)}})).into_response()
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
