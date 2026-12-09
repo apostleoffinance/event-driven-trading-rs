@@ -9,7 +9,7 @@ This isolated package implements the first cTrader Open API transport slice. It 
 - In-memory token lifecycle coordinator. The host must persist tokens in an encrypted secret store; this package deliberately does not write tokens to disk.
 - Official SDK demo connection, application authentication, authorised-account-list verification and selected-account authentication.
 - Read-only request helpers for account metadata, symbol listing, historical trendbars, spot quote subscription and live trendbar subscription.
-- Decimal-safe conversion for cTrader's 1e-5 scaled prices and relative OHLC trendbar values.
+- Decimal-safe conversion for cTrader's 1e-5 scaled prices and relative OHLC trendbar values.\n- Read-only account balance and symbol metadata normalisers that preserve precision and refuse to infer missing money precision.
 - Versioned, demo-scoped read-only event envelope.
 - Conservative per-connection request rate limiters (40 normal / 4 historical requests per second, below Spotware's documented maxima).
 - Deterministic tests for configuration, OAuth exchange/refresh, decimal conversion, quote validation, event envelopes and rate limiting.
