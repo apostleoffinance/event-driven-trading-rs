@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import asyncio
 from urllib.parse import urlencode
 import secrets
 
@@ -119,6 +120,7 @@ class OAuthTokenManager:
         self._tokens = tokens
         self._clock = clock or time.time
         self._refresh_skew = max(30, int(refresh_skew_seconds))
+        self._lock = asyncio.Lock()
         self._expires_at = self._clock() + tokens.expires_in
 
     @property
@@ -130,8 +132,9 @@ class OAuthTokenManager:
         return self._tokens
 
     async def refresh_if_needed(self, force: bool = False) -> TokenSet:
-        if force or self._clock() >= self._expires_at - self._refresh_skew:
-            rotated = await self._client.refresh(self._tokens.refresh_token)
-            self._tokens = rotated
-            self._expires_at = self._clock() + rotated.expires_in
-        return self._tokens
+        async with self._lock:
+            if force or self._clock() >= self._expires_at - self._refresh_skew:
+                rotated = await self._client.refresh(self._tokens.refresh_token)
+                self._tokens = rotated
+                self._expires_at = self._clock() + rotated.expires_in
+            return self._tokens
