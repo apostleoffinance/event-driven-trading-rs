@@ -21,9 +21,11 @@ def account_snapshot(trader: Any) -> dict[str, Any]:
         "balance": _scaled_money(trader.balance, digits),
         "deposit_asset_id": str(int(trader.depositAssetId)),
         "money_digits": digits,
-        "balance_version": int(getattr(trader, "balanceVersion", 0)),
-        "account_type": int(getattr(trader, "accountType", 0)),
     }
+    if not hasattr(trader, "HasField") or trader.HasField("balanceVersion"):
+        result["balance_version"] = int(trader.balanceVersion)
+    if not hasattr(trader, "HasField") or trader.HasField("accountType"):
+        result["account_type"] = int(trader.accountType)
     return result
 
 
