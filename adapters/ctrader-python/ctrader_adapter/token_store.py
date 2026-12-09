@@ -30,7 +30,9 @@ class EncryptedTokenStore:
             plain=AESGCM(self._key).decrypt(raw[5:17],raw[17:],b"edgenest-ctrader-token-v1")
             data=json.loads(plain)
             remaining=int(data["expires_in"]-(time.time()-float(data["saved_at"])))
-            if remaining<=0:raise ValueError("stored cTrader token has expired")
+            # An expired access token can still have a valid refresh token.
+            # Force the manager to refresh immediately after process restart.
+            remaining=max(1,remaining)
             return TokenSet(str(data["access_token"]),str(data["refresh_token"]),remaining,str(data.get("token_type","Bearer")))
         except ValueError as exc:
             if "expired" in str(exc):raise
