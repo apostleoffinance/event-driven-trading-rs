@@ -50,3 +50,13 @@ def test_token_bucket_enforces_capacity_and_refills():
     assert not bucket.try_acquire()
     now[0] = 0.5
     assert bucket.try_acquire()
+
+
+def test_quote_rejects_non_positive_price():
+    class Spot:
+        symbolId = 7
+        timestamp = 1_800_000_000_000
+        bid = 0
+        def HasField(self, name): return name == "bid"
+    with pytest.raises(ValueError, match="non-positive"):
+        spot_to_quote(Spot(), 5)
