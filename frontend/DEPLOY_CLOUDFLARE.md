@@ -90,7 +90,11 @@ The build watch paths include `frontend/**`, `scripts/**`, and `adapters/mt5-pyt
 
 The setup script discovers the immutable Worker tag and GitHub repository/account IDs, then creates or updates the Workers Builds configuration. It does not print token values.
 
-### Validation scope and safety
+### Staging release baseline
+
+The recorded staging deployment, verified BFF/API acceptance evidence, environment boundary, and repeatable release acceptance command are maintained in [`docs/STAGING_RELEASE_BASELINE_2026-12-08.md`](../docs/STAGING_RELEASE_BASELINE_2026-12-08.md). Run the combined acceptance runner only against `edgenest-ci-validation` or its matching staging preview; it explicitly disables production API checks.
+
+## Validation scope and safety
 
 - Pull-request builds create isolated Previews for `edgenest-ci-validation`; they do not deploy the EdgeNest production Worker.
 - Main-branch builds deploy only `edgenest-ci-validation`.
