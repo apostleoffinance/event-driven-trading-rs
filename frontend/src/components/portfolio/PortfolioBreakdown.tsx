@@ -115,8 +115,6 @@ export function PortfolioBreakdown({
           <div className="portfolio-instrument-bars"><ReactECharts option={barOption} style={{height:205,width:"100%"}} opts={{renderer:"canvas"}} notMerge/></div>
         </> : <p className="metric-sub">No instrument P&L data available.</p>}
       </section>
-
-
     </div>
     </>
   );
