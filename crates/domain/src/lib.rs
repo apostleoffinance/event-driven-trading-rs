@@ -19,6 +19,7 @@ pub mod ids;
 pub mod instrument;
 pub mod journal;
 pub mod journal_analytics;
+pub mod journal_execution;
 pub mod money;
 pub mod order;
 pub mod organization;
@@ -50,6 +51,10 @@ pub use journal::{JournalDirection, JournalTrade, JournalTradeSource, JournalTra
 pub use journal_analytics::{
     calculate_position_size, summarize_net_pnl, AnalyticsSummary, PositionSizingInput,
     PositionSizingResult, TradeAnalyticsFact, TradePsychologyFact,
+};
+pub use journal_execution::{
+    reconstruct_journal_trade, JournalExecutionSide, JournalExecutionType,
+    JournalTradeExecution, ReconstructedJournalTrade, ReconstructedTradeStatus,
 };
 pub use order::{Order, OrderSide, OrderStatus, OrderType, TimeInForce};
 pub use organization::{
