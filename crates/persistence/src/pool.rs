@@ -73,7 +73,7 @@ fn is_complete_pre_execution_import_history(
 ) -> bool {
     let expected = current
         .keys()
-        .filter(|version| **version < 202612110001)
+        .filter(|version| **version < 20261211000001)
         .copied()
         .collect::<Vec<_>>();
     versions == expected
@@ -850,7 +850,7 @@ mod migration_history_tests {
             20261112000002, 202611120001, 20261113000001, 20261114000001,
             20261114000002, 20261115000001, 20261119000001, 20261119000002,
             20261125000001, 20261125000002, 20261127000001, 20261208000001,
-            20261209000001, 202612110001,
+            20261209000001, 20261211000001,
         ]
         .into_iter()
         .map(|version| (version, Vec::new()))
@@ -936,7 +936,7 @@ mod migration_history_tests {
         let current = current_migrations();
         let predecessor = current
             .keys()
-            .filter(|version| **version < 202612110001)
+            .filter(|version| **version < 20261211000001)
             .copied()
             .collect::<Vec<_>>();
         assert_eq!(predecessor.last(), Some(&20261209000001));
@@ -949,7 +949,7 @@ mod migration_history_tests {
         let current = current_migrations();
         let mut predecessor = current
             .keys()
-            .filter(|version| **version < 202612110001)
+            .filter(|version| **version < 20261211000001)
             .copied()
             .collect::<Vec<_>>();
         predecessor.remove(10);
@@ -961,7 +961,7 @@ mod migration_history_tests {
         let current = current_migrations();
         let mut predecessor = current
             .keys()
-            .filter(|version| **version < 202612110001)
+            .filter(|version| **version < 20261211000001)
             .copied()
             .collect::<Vec<_>>();
         predecessor.push(20261210000001);
