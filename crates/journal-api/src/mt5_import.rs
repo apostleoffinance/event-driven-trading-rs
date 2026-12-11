@@ -30,21 +30,81 @@ pub struct PreviewQuery {
 #[derive(Debug, Deserialize)]
 pub struct ConfirmRequest {
     pub preview_id: String,
-    /// Explicit broker/server wall-clock offset. Never infer this from the
-    /// user's locale or the broker's current daylight-saving rules.
-    pub server_utc_offset_minutes: i32,
+    /// Offset used before the first explicit transition.
+    pub base_utc_offset_minutes: i32,
+    /// Broker-confirmed effective local server timestamps and the offset
+    /// applying from each transition onward (for DST/history changes).
+    #[serde(default)]
+    pub offset_transitions: Vec<OffsetTransition>,
     #[serde(default)]
     pub acknowledged_warning_codes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct OffsetTransition {
+    pub effective_at: String,
+    pub offset_minutes: i32,
+}
+
+#[derive(Debug, Clone)]
+struct OffsetSchedule {
+    base_offset_minutes: i32,
+    transitions: Vec<(NaiveDateTime, i32)>,
+}
+
+impl OffsetSchedule {
+    fn new(base_offset_minutes: i32, transitions: &[OffsetTransition]) -> Result<Self, String> {
+        if !(-720..=840).contains(&base_offset_minutes) || transitions.len() > 16 {
+            return Err("The base UTC offset or number of timezone transitions is outside the supported range.".into());
+        }
+        let mut parsed = Vec::with_capacity(transitions.len());
+        let mut previous: Option<NaiveDateTime> = None;
+        for transition in transitions {
+            if !(-720..=840).contains(&transition.offset_minutes) {
+                return Err("Every timezone transition offset must be between -720 and +840 minutes.".into());
+            }
+            let effective_at = NaiveDateTime::parse_from_str(&transition.effective_at, "%Y-%m-%d %H:%M:%S")
+                .or_else(|_| NaiveDateTime::parse_from_str(&transition.effective_at, "%Y.%m.%d %H:%M:%S"))
+                .map_err(|_| "Timezone transition timestamps must use YYYY-MM-DD HH:mm:ss.".to_owned())?;
+            if previous.is_some_and(|value| effective_at <= value) {
+                return Err("Timezone transitions must be in strictly increasing effective-time order.".into());
+            }
+            previous = Some(effective_at);
+            parsed.push((effective_at, transition.offset_minutes));
+        }
+        Ok(Self { base_offset_minutes, transitions: parsed })
+    }
+
+    fn offset_for(&self, local: NaiveDateTime) -> Result<FixedOffset, String> {
+        let minutes = self.transitions.iter()
+            .filter(|(effective_at, _)| local >= *effective_at)
+            .map(|(_, offset)| *offset)
+            .last()
+            .unwrap_or(self.base_offset_minutes);
+        FixedOffset::east_opt(minutes * 60)
+            .ok_or_else(|| "The selected server UTC offset is invalid.".to_owned())
+    }
+
+    fn metadata(&self) -> Value {
+        json!({
+            "base_utc_offset_minutes":self.base_offset_minutes,
+            "offset_transitions":self.transitions.iter().map(|(at,minutes)|json!({
+                "effective_at":at.format("%Y-%m-%d %H:%M:%S").to_string(),
+                "offset_minutes":minutes
+            })).collect::<Vec<_>>()
+        })
+    }
 }
 
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(json!({"error":{"code":code,"message":message}}))).into_response()
 }
 
-fn source_time(raw: &str, offset: FixedOffset) -> Result<DateTime<Utc>, String> {
+fn source_time(raw: &str, schedule: &OffsetSchedule) -> Result<DateTime<Utc>, String> {
     let local = NaiveDateTime::parse_from_str(raw, "%Y.%m.%d %H:%M:%S")
         .or_else(|_| NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S"))
         .map_err(|_| format!("Unsupported MT5 timestamp: {raw}"))?;
+    let offset = schedule.offset_for(local)?;
     local
         .and_local_timezone(offset)
         .single()
@@ -56,15 +116,15 @@ fn decimal_or_zero(value: Option<Decimal>) -> Decimal {
     value.unwrap_or(Decimal::ZERO)
 }
 
-fn trade_timestamp(value: &trade_import_engine::SourceTimestamp, offset: FixedOffset) -> Result<DateTime<Utc>, String> {
-    source_time(&value.raw, offset)
+fn trade_timestamp(value: &trade_import_engine::SourceTimestamp, schedule: &OffsetSchedule) -> Result<DateTime<Utc>, String> {
+    source_time(&value.raw, schedule)
 }
 
-fn execution_timestamp(value: &trade_import_engine::SourceTimestamp, offset: FixedOffset) -> Result<DateTime<Utc>, String> {
-    source_time(&value.raw, offset)
+fn execution_timestamp(value: &trade_import_engine::SourceTimestamp, schedule: &OffsetSchedule) -> Result<DateTime<Utc>, String> {
+    source_time(&value.raw, schedule)
 }
 
-fn source_metadata(preview: &ImportPreview, server_offset_minutes: i32, fee_completeness: Value) -> Value {
+fn source_metadata(preview: &ImportPreview, schedule: &OffsetSchedule, fee_completeness: Value) -> Value {
     json!({
         "import_format":"xlsx",
         "source_file_sha256":preview.source_file_sha256,
@@ -72,7 +132,7 @@ fn source_metadata(preview: &ImportPreview, server_offset_minutes: i32, fee_comp
         "report_profile":preview.report_profile,
         "normalizer_version":preview.normalizer_version,
         "source_account":preview.account,
-        "server_utc_offset_minutes":server_offset_minutes,
+        "server_time_offset_schedule":schedule.metadata(),
         "source_fee_completeness":fee_completeness
     })
 }
@@ -230,14 +290,12 @@ pub async fn confirm(
         Ok(value) => value,
         Err(auth_error) => return auth_error.into_response(),
     };
-    if input.preview_id.trim().is_empty()
-        || !(-720..=840).contains(&input.server_utc_offset_minutes)
-    {
-        return error(StatusCode::BAD_REQUEST, "invalid_confirmation", "A preview ID and a valid server UTC offset (-720 to +840 minutes) are required.");
+    if input.preview_id.trim().is_empty() {
+        return error(StatusCode::BAD_REQUEST, "invalid_confirmation", "A preview ID is required.");
     }
-    let offset = match FixedOffset::east_opt(input.server_utc_offset_minutes * 60) {
-        Some(value) => value,
-        None => return error(StatusCode::BAD_REQUEST, "invalid_server_offset", "The server UTC offset is invalid."),
+    let schedule = match OffsetSchedule::new(input.base_utc_offset_minutes, &input.offset_transitions) {
+        Ok(value) => value,
+        Err(message) => return error(StatusCode::BAD_REQUEST, "invalid_server_offset_schedule", &message),
     };
     let mut tx = match state.store.pool().begin().await {
         Ok(value) => value,
@@ -319,11 +377,11 @@ pub async fn confirm(
     let mut trades_imported = 0i64;
     let mut trades_skipped = 0i64;
     for trade in &preview.trades {
-        let opened_at = match trade_timestamp(&trade.opened_at, offset) {
+        let opened_at = match trade_timestamp(&trade.opened_at, &schedule) {
             Ok(value) => value,
             Err(message) => return error(StatusCode::UNPROCESSABLE_ENTITY, "timestamp_invalid", &message),
         };
-        let closed_at = match trade.closed_at.as_ref().map(|value| trade_timestamp(value, offset)).transpose() {
+        let closed_at = match trade.closed_at.as_ref().map(|value| trade_timestamp(value, &schedule)).transpose() {
             Ok(value) => value,
             Err(message) => return error(StatusCode::UNPROCESSABLE_ENTITY, "timestamp_invalid", &message),
         };
@@ -333,7 +391,7 @@ pub async fn confirm(
             "other_fees_known":trade.other_fees.is_some(),
             "net_pnl_known":trade.net_pnl.is_some()
         });
-        let metadata = source_metadata(&preview, input.server_utc_offset_minutes, fee_completeness);
+        let metadata = source_metadata(&preview, &schedule, fee_completeness);
         let trade_id = uuid::Uuid::new_v4().to_string();
         let direction = match trade.direction { trade_import_engine::Direction::Long => "long", trade_import_engine::Direction::Short => "short" };
         let status = match trade.status { TradeStatus::Open => "open", TradeStatus::Closed => "closed" };
@@ -389,7 +447,7 @@ pub async fn confirm(
     let mut executions_imported = 0i64;
     let mut executions_skipped = 0i64;
     for execution in &preview.executions {
-        let executed_at = match execution_timestamp(&execution.executed_at, offset) {
+        let executed_at = match execution_timestamp(&execution.executed_at, &schedule) {
             Ok(value) => value,
             Err(message) => return error(StatusCode::UNPROCESSABLE_ENTITY, "timestamp_invalid", &message),
         };
