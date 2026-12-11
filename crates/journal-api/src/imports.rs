@@ -30,6 +30,13 @@ pub struct ExecutionImportRequest {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct ReconstructExecutionRequest {
+    pub journal_account_id: String,
+    pub source_system: String,
+    pub source_position_id: String,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct ExecutionWrite {
     pub source_execution_id: String,
     pub source_position_id: Option<String>,
@@ -303,4 +310,59 @@ pub async fn import_executions(
         "imported_count":imported,"skipped_count":skipped,"failed_count":0,"status":"completed",
         "linked_to_trade":false}
     }))).into_response()
+}
+
+
+/// Reconstruct a staged source position and atomically persist its Journal
+/// trade, provenance record and execution links.
+pub async fn reconstruct_execution_position(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ReconstructExecutionRequest>,
+) -> Response {
+    let claims = match state.auth.authenticate(&headers) {
+        Ok(c) => c,
+        Err(e) => return e.into_response(),
+    };
+    let source_system = input.source_system.trim();
+    let source_position_id = input.source_position_id.trim();
+    if input.journal_account_id.trim().is_empty()
+        || source_system.is_empty()
+        || source_system.len() > 100
+        || source_position_id.is_empty()
+        || source_position_id.len() > 200
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":{"code":"invalid_reconstruction_request","message":"journal_account_id, source_system and source_position_id are required"}
+        }))).into_response();
+    }
+
+    let proposed_trade_id = uuid::Uuid::new_v4().to_string();
+    match state.store.reconstruct_and_persist_journal_position(
+        &claims.sub,
+        &input.journal_account_id,
+        source_system,
+        source_position_id,
+        &proposed_trade_id,
+    ).await {
+        Ok(trade_id) => match state.store.get_journal_trade(&claims.sub, &trade_id).await {
+            Ok(trade) => (StatusCode::OK, Json(serde_json::json!({
+                "data":{"trade":trade,"already_reconstructed":trade_id != proposed_trade_id}
+            }))).into_response(),
+            Err(_) => internal(),
+        },
+        Err(persistence::PersistenceError::NotFound(_)) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"error":{"code":"source_position_not_found","message":"No staged executions were found for this source position"}})),
+        ).into_response(),
+        Err(persistence::PersistenceError::Domain(error)) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({"error":{"code":"reconstruction_invalid","message":error.to_string()}})),
+        ).into_response(),
+        Err(persistence::PersistenceError::Other(message)) if message.starts_with("conflict:") => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({"error":{"code":"reconstruction_conflict","message":"The source position is already linked inconsistently or has an existing Journal record"}})),
+        ).into_response(),
+        Err(_) => internal(),
+    }
 }
