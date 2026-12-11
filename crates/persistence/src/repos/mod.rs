@@ -98,6 +98,22 @@ impl TradingStore {
         ).await
     }
 
+    /// Reconstruct one staged source position using the domain's stable ordering
+    /// and accounting rules. No persistence mutation occurs in this operation.
+    pub async fn reconstruct_unlinked_journal_position(
+        &self,
+        owner_id: &str,
+        journal_account_id: &str,
+        source_system: &str,
+        source_position_id: &str,
+    ) -> PersistenceResult<domain::ReconstructedJournalTrade> {
+        let executions = journal_executions::list_unlinked(
+            &self.pool, owner_id, journal_account_id, Some(source_system), Some(source_position_id),
+        ).await?;
+        domain::reconstruct_journal_trade(&executions)
+            .map_err(|error| crate::error::PersistenceError::Other(error.to_string()))
+    }
+
     /// Attach staged executions to an already persisted reconstructed trade.
     pub async fn link_journal_execution_position(
         &self,
