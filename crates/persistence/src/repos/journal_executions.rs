@@ -155,7 +155,7 @@ pub async fn link_position(
 ) -> PersistenceResult<u64> {
     let result = sqlx::query(
         r#"UPDATE journal_trade_executions e
-           SET trade_id=$6
+           SET trade_id=$5
            WHERE e.owner_id=$1 AND e.journal_account_id=$2 AND e.source_system=$3
              AND e.source_position_id=$4 AND e.trade_id IS NULL
              AND EXISTS (
