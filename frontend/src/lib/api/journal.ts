@@ -168,6 +168,10 @@ export const journalApi = {
   async createSetup(input: { name: string; description?: string; rules_json?: Record<string, unknown> }) {
     requireApiMode(); return (await apiRequest<DataEnvelope<JournalSetup>>("/api/v1/journal/setups", { method: "POST", service: "journal", body: JSON.stringify(input) })).data;
   },
+  async previewCsvImport(input: {journal_account_id:string;source_system:string;csv_content:string}) {
+    requireApiMode();
+    return (await apiRequest<DataEnvelope<{row_count:number;trades:Omit<JournalTrade,"id">[]}>>("/api/v1/journal/import/preview",{method:"POST",service:"journal",body:JSON.stringify(input)})).data;
+  },
   async importTrades(input: { journal_account_id: string; source_system: string; trades: Omit<JournalTrade, "id">[] }) {
     requireApiMode();
     return apiRequest<DataEnvelope<{ batch_id: string; source_count: number; imported_count: number; skipped_count: number; failed_count: number; status: string }>>("/api/v1/journal/import", { method: "POST", service: "journal", body: JSON.stringify(input) }).then(x=>x.data);
