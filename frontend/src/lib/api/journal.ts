@@ -191,7 +191,7 @@ export const journalApi = {
       {method:"POST",service:"journal",headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","X-File-Name":input.file.name},body:input.file}
     )).data;
   },
-  async confirmMt5Import(input: {preview_id:string;server_utc_offset_minutes:number;acknowledged_warning_codes:string[]}) {
+  async confirmMt5Import(input: {preview_id:string;base_utc_offset_minutes:number;offset_transitions:Array<{effective_at:string;offset_minutes:number}>;acknowledged_warning_codes:string[]}) {
     requireApiMode();
     return (await apiRequest<DataEnvelope<Mt5ImportResult>>(
       "/api/v1/journal/import/mt5/confirm",
