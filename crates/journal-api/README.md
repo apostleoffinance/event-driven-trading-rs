@@ -86,3 +86,8 @@ Journal account must already exist and belong to the authenticated owner. Cross-
 - Analytics endpoints are descriptive only; they do not predict outcomes or authorize execution.
 - Saved views are persisted in PostgreSQL, scoped to the authenticated owner and optionally one active Journal account. Account ownership is checked on both list and write operations; clients cannot supply owner IDs.
 - Legacy CSV import requires a stable source trade ID for deduplication and must not contain broker credentials or tokens.
+
+
+## MT5 XLSX Journal import (JIMP-005)
+
+The authenticated MT5 import flow is exposed at POST /api/v1/journal/import/mt5/preview and POST /api/v1/journal/import/mt5/confirm. The first endpoint accepts a raw XLSX body and an explicitly selected Journal account, returning a server-staged preview. The second consumes that owner-scoped preview after warning acknowledgement and an explicit broker-server UTC offset schedule. Trades, source provenance, executions and batch accounting are persisted atomically. See docs/journal/JIMP_005_MT5_IMPORT_WORKFLOW.md for request contracts, limits, idempotency and verification gates.
