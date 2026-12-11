@@ -227,7 +227,7 @@ pub async fn import_executions(
     let mut imported = 0i64;
     let mut skipped = 0i64;
     for write in input.executions {
-        let external_id = write.source_execution_id.trim();
+        let external_id = write.source_execution_id.trim().to_owned();
         if external_id.is_empty() || external_id.len() > 200 {
             return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
                 "error":{"code":"source_execution_id_required","message":"Every execution requires a source_execution_id"}
@@ -239,7 +239,7 @@ pub async fn import_executions(
             journal_account_id: input.journal_account_id.clone(),
             trade_id: None,
             source_system: Some(source_system.to_owned()),
-            source_execution_id: Some(external_id.to_owned()),
+            source_execution_id: Some(external_id.clone()),
             source_position_id: write.source_position_id,
             source_deal_id: write.source_deal_id,
             raw_symbol: write.raw_symbol,
