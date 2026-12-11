@@ -185,10 +185,10 @@ export const journalApi = {
 
   async previewMt5Import(input: {journal_account_id:string;file:File}) {
     requireApiMode();
-    const query = new URLSearchParams({journal_account_id:input.journal_account_id});
+    const query = new URLSearchParams({journal_account_id:input.journal_account_id,file_name:input.file.name});
     return (await apiRequest<DataEnvelope<Mt5ImportPreview>>(
       "/api/v1/journal/import/mt5/preview?" + query.toString(),
-      {method:"POST",service:"journal",headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","X-File-Name":input.file.name},body:input.file}
+      {method:"POST",service:"journal",headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},body:input.file}
     )).data;
   },
   async confirmMt5Import(input: {preview_id:string;base_utc_offset_minutes:number;offset_transitions:Array<{effective_at:string;offset_minutes:number}>;acknowledged_warning_codes:string[]}) {
