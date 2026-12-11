@@ -7,6 +7,7 @@ mod fills;
 mod identity_sessions;
 mod instruments;
 mod journal;
+mod journal_executions;
 mod mt5_bridge;
 pub mod mt5_market_data;
 mod orders;
@@ -74,6 +75,57 @@ impl TradingStore {
         trade_id: &str,
     ) -> PersistenceResult<domain::JournalTrade> {
         journal::get_for_owner(&self.pool, owner_id, trade_id).await
+    }
+
+    /// Persist one normalized source execution without requiring a Journal trade.
+    pub async fn insert_journal_execution(
+        &self,
+        execution: &domain::JournalTradeExecution,
+    ) -> PersistenceResult<bool> {
+        journal_executions::insert(&self.pool, execution).await
+    }
+
+    /// Load staged executions in stable execution-time/source-ID order.
+    pub async fn list_unlinked_journal_executions(
+        &self,
+        owner_id: &str,
+        journal_account_id: &str,
+        source_system: Option<&str>,
+        source_position_id: Option<&str>,
+    ) -> PersistenceResult<Vec<domain::JournalTradeExecution>> {
+        journal_executions::list_unlinked(
+            &self.pool, owner_id, journal_account_id, source_system, source_position_id,
+        ).await
+    }
+
+    /// Reconstruct one staged source position using the domain's stable ordering
+    /// and accounting rules. No persistence mutation occurs in this operation.
+    pub async fn reconstruct_unlinked_journal_position(
+        &self,
+        owner_id: &str,
+        journal_account_id: &str,
+        source_system: &str,
+        source_position_id: &str,
+    ) -> PersistenceResult<domain::ReconstructedJournalTrade> {
+        let executions = journal_executions::list_unlinked(
+            &self.pool, owner_id, journal_account_id, Some(source_system), Some(source_position_id),
+        ).await?;
+        domain::reconstruct_journal_trade(&executions)
+            .map_err(|error| crate::error::PersistenceError::Other(error.to_string()))
+    }
+
+    /// Attach staged executions to an already persisted reconstructed trade.
+    pub async fn link_journal_execution_position(
+        &self,
+        owner_id: &str,
+        journal_account_id: &str,
+        source_system: &str,
+        source_position_id: &str,
+        trade_id: &str,
+    ) -> PersistenceResult<u64> {
+        journal_executions::link_position(
+            &self.pool, owner_id, journal_account_id, source_system, source_position_id, trade_id,
+        ).await
     }
 
     pub async fn delete_journal_trade(

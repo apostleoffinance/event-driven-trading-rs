@@ -77,6 +77,14 @@ pub struct TradeWrite {
     pub checklist: serde_json::Value,
     #[serde(default = "default_json_object")]
     pub source_payload: serde_json::Value,
+    #[serde(default)]
+    pub source_position_id: Option<String>,
+    #[serde(default)]
+    pub source_deal_id: Option<String>,
+    #[serde(default)]
+    pub raw_symbol: Option<String>,
+    #[serde(default = "default_json_object")]
+    pub source_metadata: serde_json::Value,
 }
 fn default_source() -> JournalTradeSource {
     JournalTradeSource::Manual
