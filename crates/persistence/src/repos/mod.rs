@@ -128,6 +128,28 @@ impl TradingStore {
         ).await
     }
 
+
+    /// Atomically reconstruct a staged source position, create its Journal
+    /// trade and source record, and link every execution to that trade.
+    pub async fn reconstruct_and_persist_journal_position(
+        &self,
+        owner_id: &str,
+        journal_account_id: &str,
+        source_system: &str,
+        source_position_id: &str,
+        proposed_trade_id: &str,
+    ) -> PersistenceResult<String> {
+        journal_executions::reconstruct_and_persist(
+            &self.pool,
+            owner_id,
+            journal_account_id,
+            source_system,
+            source_position_id,
+            proposed_trade_id,
+        )
+        .await
+    }
+
     pub async fn delete_journal_trade(
         &self,
         owner_id: &str,

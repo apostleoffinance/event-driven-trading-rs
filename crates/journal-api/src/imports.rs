@@ -30,6 +30,13 @@ pub struct ExecutionImportRequest {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct ReconstructExecutionRequest {
+    pub journal_account_id: String,
+    pub source_system: String,
+    pub source_position_id: String,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct ExecutionWrite {
     pub source_execution_id: String,
     pub source_position_id: Option<String>,
@@ -225,6 +232,28 @@ pub async fn import_executions(
         return internal();
     }
 
+    // Serialize imports and reconstruction for each source position. Sort
+    // lock acquisition to avoid deadlocks when one file contains many positions.
+    let mut position_ids = input.executions.iter()
+        .filter_map(|execution| execution.source_position_id.clone())
+        .collect::<Vec<_>>();
+    position_ids.sort();
+    position_ids.dedup();
+    for position_id in &position_ids {
+        let lock_key = format!(
+            "journal-execution-position:{}:{}:{}:{}",
+            claims.sub, input.journal_account_id, source_system, position_id
+        );
+        if sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(lock_key)
+            .execute(&mut *tx)
+            .await
+            .is_err()
+        {
+            return internal();
+        }
+    }
+
     let mut imported = 0i64;
     let mut skipped = 0i64;
     for write in input.executions {
@@ -233,6 +262,46 @@ pub async fn import_executions(
             return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
                 "error":{"code":"source_execution_id_required","message":"Every execution requires a source_execution_id"}
             }))).into_response();
+        }
+        if let Some(position_id) = write.source_position_id.as_deref() {
+            let linked_trade_id = sqlx::query_scalar::<_, String>(
+                "SELECT id FROM journal_trades WHERE owner_id=$1 AND journal_account_id=$2 AND source_system=$3 AND source_trade_id=$4",
+            )
+            .bind(&claims.sub)
+            .bind(&input.journal_account_id)
+            .bind(source_system)
+            .bind(position_id)
+            .fetch_optional(&mut *tx)
+            .await;
+            let linked_trade_id = match linked_trade_id {
+                Ok(value) => value,
+                Err(_) => return internal(),
+            };
+            if let Some(linked_trade_id) = linked_trade_id {
+                let existing = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+                    "SELECT trade_id, source_position_id FROM journal_trade_executions WHERE owner_id=$1 AND journal_account_id=$2 AND source_system=$3 AND source_execution_id=$4",
+                )
+                .bind(&claims.sub)
+                .bind(&input.journal_account_id)
+                .bind(source_system)
+                .bind(&external_id)
+                .fetch_optional(&mut *tx)
+                .await;
+                match existing {
+                    Ok(Some((Some(existing_trade_id), Some(existing_position_id))))
+                        if existing_trade_id == linked_trade_id && existing_position_id == position_id =>
+                    {
+                        skipped += 1;
+                        continue;
+                    }
+                    Ok(_) => {
+                        return (StatusCode::CONFLICT, Json(serde_json::json!({
+                            "error":{"code":"position_already_reconstructed","message":"New executions cannot be appended to a position after it has been reconstructed"}
+                        }))).into_response();
+                    }
+                    Err(_) => return internal(),
+                }
+            }
         }
         let execution = domain::JournalTradeExecution {
             id: uuid::Uuid::new_v4().to_string(),
@@ -303,4 +372,59 @@ pub async fn import_executions(
         "imported_count":imported,"skipped_count":skipped,"failed_count":0,"status":"completed",
         "linked_to_trade":false}
     }))).into_response()
+}
+
+
+/// Reconstruct a staged source position and atomically persist its Journal
+/// trade, provenance record and execution links.
+pub async fn reconstruct_execution_position(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ReconstructExecutionRequest>,
+) -> Response {
+    let claims = match state.auth.authenticate(&headers) {
+        Ok(c) => c,
+        Err(e) => return e.into_response(),
+    };
+    let source_system = input.source_system.trim();
+    let source_position_id = input.source_position_id.trim();
+    if input.journal_account_id.trim().is_empty()
+        || source_system.is_empty()
+        || source_system.len() > 100
+        || source_position_id.is_empty()
+        || source_position_id.len() > 200
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":{"code":"invalid_reconstruction_request","message":"journal_account_id, source_system and source_position_id are required"}
+        }))).into_response();
+    }
+
+    let proposed_trade_id = uuid::Uuid::new_v4().to_string();
+    match state.store.reconstruct_and_persist_journal_position(
+        &claims.sub,
+        &input.journal_account_id,
+        source_system,
+        source_position_id,
+        &proposed_trade_id,
+    ).await {
+        Ok(trade_id) => match state.store.get_journal_trade(&claims.sub, &trade_id).await {
+            Ok(trade) => (StatusCode::OK, Json(serde_json::json!({
+                "data":{"trade":trade,"already_reconstructed":trade_id != proposed_trade_id}
+            }))).into_response(),
+            Err(_) => internal(),
+        },
+        Err(persistence::PersistenceError::NotFound(_)) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"error":{"code":"source_position_not_found","message":"No staged executions were found for this source position"}})),
+        ).into_response(),
+        Err(persistence::PersistenceError::Domain(error)) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({"error":{"code":"reconstruction_invalid","message":error.to_string()}})),
+        ).into_response(),
+        Err(persistence::PersistenceError::Other(message)) if message.starts_with("conflict:") => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({"error":{"code":"reconstruction_conflict","message":"The source position is already linked inconsistently or has an existing Journal record"}})),
+        ).into_response(),
+        Err(_) => internal(),
+    }
 }
