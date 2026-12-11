@@ -7,6 +7,7 @@ ALTER TABLE journal_trade_executions
   ADD COLUMN IF NOT EXISTS source_position_id TEXT,
   ADD COLUMN IF NOT EXISTS source_deal_id TEXT,
   ADD COLUMN IF NOT EXISTS raw_symbol TEXT,
+  ADD COLUMN IF NOT EXISTS realized_pnl NUMERIC(38,18),
   ADD COLUMN IF NOT EXISTS source_metadata JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 UPDATE journal_trade_executions e
