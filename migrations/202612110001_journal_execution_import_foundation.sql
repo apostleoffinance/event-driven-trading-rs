@@ -31,7 +31,7 @@ BEGIN
     ALTER TABLE journal_trade_executions
       ADD CONSTRAINT journal_trade_executions_owner_account_fk
       FOREIGN KEY (owner_id, journal_account_id)
-      REFERENCES journal_accounts(owner_id, id) ON DELETE CASCADE;
+      REFERENCES journal_accounts(owner_id, id);
   END IF;
 
   IF EXISTS (
@@ -63,7 +63,7 @@ END $$;
 ALTER TABLE journal_trade_executions
   ADD CONSTRAINT journal_trade_executions_owner_trade_fk
   FOREIGN KEY (owner_id, trade_id)
-  REFERENCES journal_trades(owner_id, id) ON DELETE CASCADE;
+  REFERENCES journal_trades(owner_id, id) ON DELETE SET NULL (trade_id);
 
 ALTER TABLE journal_trade_executions
   ADD CONSTRAINT journal_trade_executions_source_metadata_object
