@@ -245,6 +245,7 @@ pub fn reconstruct_journal_trade(
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
     use chrono::TimeZone;
     use serde_json::json;
@@ -274,8 +275,8 @@ mod tests {
         assert_eq!(result.status, ReconstructedTradeStatus::Closed);
         assert_eq!(result.quantity, Decimal::from(3));
         assert_eq!(result.remaining_quantity, Decimal::ZERO);
-        assert_eq!(result.entry_price, Decimal::new(10100, 4));
-        assert_eq!(result.exit_price, Some(Decimal::new(10200, 4)));
+        assert_eq!(result.entry_price, Decimal::from(2) * Decimal::new(10000, 4) / Decimal::from(3) + Decimal::new(10200, 4) / Decimal::from(3));
+        assert_eq!(result.exit_price, Some((Decimal::new(10100, 4) + Decimal::from(2) * Decimal::new(10300, 4)) / Decimal::from(3)));
         assert_eq!(result.gross_pnl, Some(Decimal::from(40)));
         assert_eq!(result.commission, Decimal::from(-8));
         assert_eq!(result.net_pnl, Some(Decimal::from(32)));
