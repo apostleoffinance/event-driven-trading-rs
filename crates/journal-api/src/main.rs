@@ -24,6 +24,7 @@ mod excursions;
 mod http;
 mod imports;
 mod intelligence;
+mod mt5_import;
 mod organizations_api;
 mod psychology;
 mod platform_analytics;
@@ -228,6 +229,15 @@ fn build_router(state: AppState, origins: Vec<HeaderValue>) -> Router {
         .route(
             "/api/v1/journal/import/preview",
             axum::routing::post(csv_import::preview),
+        )
+        .route(
+            "/api/v1/journal/import/mt5/preview",
+            axum::routing::post(mt5_import::preview)
+                .layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024)),
+        )
+        .route(
+            "/api/v1/journal/import/mt5/confirm",
+            axum::routing::post(mt5_import::confirm),
         )
         .route(
             "/api/v1/journal/import",
