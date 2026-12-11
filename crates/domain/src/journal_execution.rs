@@ -261,11 +261,13 @@ mod tests {
 
     #[test]
     fn reconstructs_entry_partial_exit_and_final_exit_deterministically() {
+        // Deliberately shuffled: the reconstruction must use source timestamps,
+        // not caller/file row order.
         let rows = vec![
-            execution("e1", JournalExecutionType::Entry, JournalExecutionSide::Buy, 0, 2, 10000, None),
-            execution("x1", JournalExecutionType::Exit, JournalExecutionSide::Sell, 1, 1, 10100, Some(10)),
-            execution("e2", JournalExecutionType::Entry, JournalExecutionSide::Buy, 2, 1, 10200, None),
             execution("x2", JournalExecutionType::Exit, JournalExecutionSide::Sell, 3, 2, 10300, Some(30)),
+            execution("e2", JournalExecutionType::Entry, JournalExecutionSide::Buy, 2, 1, 10200, None),
+            execution("x1", JournalExecutionType::Exit, JournalExecutionSide::Sell, 1, 1, 10100, Some(10)),
+            execution("e1", JournalExecutionType::Entry, JournalExecutionSide::Buy, 0, 2, 10000, None),
         ];
         let result = reconstruct_journal_trade(&rows).unwrap();
         assert_eq!(result.status, ReconstructedTradeStatus::Closed);
