@@ -13,8 +13,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::Row;
 use trade_import_engine::{
-    import_report, CanonicalExecution, CanonicalTrade, ExecutionKind, ImportPreview,
-    Severity, TradeStatus, TradingPlatform, MAX_UPLOAD_BYTES,
+    import_report, ExecutionKind, ImportPreview, Severity, TradeStatus, TradingPlatform,
+    ValidationIssue, MAX_UPLOAD_BYTES,
 };
 
 use crate::AppState;
@@ -162,6 +162,19 @@ pub async fn preview(
         }));
     }
 
+    for warning in &account_warnings {
+        let code = warning.get("code").and_then(Value::as_str).unwrap_or("account_warning");
+        let message = warning.get("message").and_then(Value::as_str).unwrap_or("Verify the selected Journal account.");
+        preview.issues.push(ValidationIssue {
+            severity: Severity::Warning,
+            code: code.to_owned(),
+            message: message.to_owned(),
+            section: Some("Account".into()),
+            row: None,
+            source_id: preview.account.account_number.clone(),
+        });
+    }
+
     let preview_id = uuid::Uuid::new_v4().to_string();
     let payload = match serde_json::to_value(&preview) {
         Ok(value) => value,
@@ -277,8 +290,8 @@ pub async fn confirm(
     if preview.account.currency.as_deref().is_none() {
         return error(StatusCode::UNPROCESSABLE_ENTITY, "report_currency_missing", "The report does not identify an account currency; the import cannot safely assign P&L currency.");
     }
-    if preview.trades.iter().any(|trade| trade.commission.is_none() || trade.swap.is_none()) {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "incomplete_position_fees", "At least one position is missing source commission or swap. Re-export the complete MT5 Trade History report; unknown fees will not be recorded as zero.");
+    if preview.trades.iter().any(|trade| trade.commission.is_none() || trade.swap.is_none() || trade.other_fees.is_none()) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "incomplete_position_fees", "At least one position is missing source commission, swap, or complete deal fees. Re-export the complete MT5 Trade History report; unknown fees will not be recorded as zero.");
     }
     if preview.trades.iter().any(|trade| trade.status == TradeStatus::Closed && (trade.closed_at.is_none() || trade.exit_price.is_none())) {
         return error(StatusCode::UNPROCESSABLE_ENTITY, "closed_position_incomplete", "A closed position is missing its close timestamp or exit price.");
