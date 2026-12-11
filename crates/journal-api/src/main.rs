@@ -236,6 +236,10 @@ fn build_router(state: AppState, origins: Vec<HeaderValue>) -> Router {
             "/api/v1/journal/executions/reconstruct",
             axum::routing::post(imports::reconstruct_execution_position),
         )
+        .route(
+            "/api/v1/journal/executions/reconcile",
+            axum::routing::post(imports::reconcile_execution_position),
+        )
         .route("/api/v1/journal/trades", get(http::list).post(http::create))
         .route(
             "/api/v1/journal/trades/{trade_id}/excursions",
