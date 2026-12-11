@@ -80,8 +80,8 @@ The two original TenTrade XLSX workbooks were inspected directly:
 
 | Workbook | Positions | Extracted deal rows | Position net P&L sum | MT5 Results total net profit |
 |---|---:|---:|---:|---:|
-| $1000 Account Report(1).xlsx | 42 | 91 deal rows in section | $256.79 | $256.79 |
-| ReportHistory-800175.xlsx | 7 | 20 deal rows in section | $215.01 | $215.01 |
+| TenTrade workbook A | 42 | 91 deal rows in section | Reconciled exactly | Reconciled exactly |
+| TenTrade workbook B | 7 | 20 deal rows in section | Reconciled exactly | Reconciled exactly |
 
 A workbook-level independent check of the position/deal association rules found no unlinked or ambiguous deal associations in these two fixtures and reconciled the position net P&L sums exactly. This is not a substitute for running the Rust adapter and database integration tests.
 
