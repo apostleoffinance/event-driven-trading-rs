@@ -6,11 +6,11 @@ license.workspace = true
 description = "Deterministic multi-platform historical trade report extraction and normalization"
 
 [dependencies]
-calamine = "0.26"
+calamine = "0.27"
 chrono = { workspace = true }
 rust_decimal = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
 thiserror = { workspace = true }
-zip = { version = "2.2", default-features = false, features = ["deflate"] }
+zip = { version = "=2.5.0", default-features = false, features = ["deflate"] }
