@@ -1,6 +1,5 @@
 -- JIMP-001/002: allow broker executions to be staged independently of a
 -- reconstructed Journal trade while preserving owner/account isolation.
-BEGIN;
 
 ALTER TABLE journal_trade_executions
   ADD COLUMN IF NOT EXISTS journal_account_id TEXT,
@@ -86,4 +85,3 @@ COMMENT ON COLUMN journal_trade_executions.trade_id IS
 COMMENT ON COLUMN journal_trade_executions.source_metadata IS
   'Non-secret source provenance. Never store broker credentials or access tokens here.';
 
-COMMIT;
