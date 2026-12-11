@@ -68,6 +68,21 @@ impl JournalTradeExecution {
                 "source_system and source_execution_id must be provided together".into(),
             ));
         }
+        if self.source_system.as_deref().is_some_and(|value| value.trim().is_empty())
+            || self.source_execution_id.as_deref().is_some_and(|value| value.trim().is_empty())
+        {
+            return Err(DomainError::Validation(
+                "source_system and source_execution_id cannot be blank".into(),
+            ));
+        }
+        if self.source_position_id.as_deref().is_some_and(|value| value.trim().is_empty())
+            || self.source_deal_id.as_deref().is_some_and(|value| value.trim().is_empty())
+            || self.raw_symbol.as_deref().is_some_and(|value| value.trim().is_empty())
+        {
+            return Err(DomainError::Validation(
+                "source position, deal and symbol identifiers cannot be blank".into(),
+            ));
+        }
         require_positive(self.quantity, "execution quantity")?;
         require_positive(self.price, "execution price")?;
         if !self.source_metadata.is_object() {
