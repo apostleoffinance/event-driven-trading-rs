@@ -92,29 +92,46 @@ fn migrations_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../migrations")
 }
 
+/// SQLx normally wraps each PostgreSQL migration in a transaction. This
+/// immutable migration already owns its transaction in SQL, so mark it
+/// no-transaction in the in-memory migration descriptor without changing its
+/// SQL bytes or checksum.
+fn configure_journal_execution_import_transaction_mode(
+    migrations: &mut [sqlx::migrate::Migration],
+) {
+    for migration in migrations {
+        if migration.version == 20261211000001 {
+            migration.no_tx = true;
+        }
+    }
+}
+
 /// Run SQL migrations from the workspace `migrations/` directory.
 pub async fn migrate(pool: &PgPool) -> PersistenceResult<()> {
-    // Serialize history classification, bootstrap, and all migrations as one
-    // transaction-scoped critical section. This also binds the lock lifetime to
-    // the schema changes: commit or rollback releases it automatically.
-    // Use a transaction-scoped advisory lock. PostgreSQL releases it reliably
-    // on commit/rollback, even if migration execution returns early or the
-    // connection is dropped. The transaction also pins all bootstrap reads and
-    // migration DDL to the same physical session.
-    let mut transaction = pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(20261111, 21)")
-        .execute(&mut *transaction)
+    // Keep the advisory lock on a dedicated pooled session rather than an
+    // enclosing transaction. The Journal execution-import migration is an
+    // immutable, already-applied SQLx migration whose SQL contains explicit
+    // BEGIN/COMMIT statements. SQLx must run that migration without wrapping
+    // it in a savepoint; an outer transaction would be committed by the SQL
+    // script and make SQLx's RELEASE SAVEPOINT fail.
+    let mut connection = pool.acquire().await?;
+    sqlx::query("SELECT pg_advisory_lock(20261111, 21)")
+        .execute(&mut *connection)
         .await?;
-    match migrate_locked(&mut transaction).await {
-        Ok(()) => {
-            transaction.commit().await?;
-            Ok(())
-        }
-        Err(error) => {
-            // Roll back the transaction before returning the original
-            // migration error. The xact advisory lock is released with it.
-            let _ = transaction.rollback().await;
-            Err(error)
+
+    let migration_result = migrate_locked(&mut *connection).await;
+    let unlock_result = sqlx::query("SELECT pg_advisory_unlock(20261111, 21)")
+        .execute(&mut *connection)
+        .await;
+
+    match (migration_result, unlock_result) {
+        (Err(error), _) => Err(error),
+        (Ok(()), Ok(_)) => Ok(()),
+        (Ok(()), Err(error)) => {
+            // Do not return a pooled connection that might still hold the
+            // session-level advisory lock.
+            let _ = connection.close().await;
+            Err(error.into())
         }
     }
 }
@@ -180,7 +197,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
         // the same connection. SQLx snapshots the applied-version ledger at
         // the start of each run; splitting bootstrap into two runs can leave
         // the second run with a stale view and attempt duplicate inserts.
-        let ordered = core
+        let mut ordered = core
             .into_iter()
             .chain(
                 migrator
@@ -189,6 +206,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                     .cloned(),
             )
             .collect::<Vec<_>>();
+        configure_journal_execution_import_transaction_mode(&mut ordered);
         let ordered_migrator = Migrator {
             migrations: Cow::Owned(ordered),
             locking: false,
@@ -327,7 +345,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
     }
 
     if !applied.is_empty() {
-        let ordered = migrator
+        let mut ordered = migrator
             .iter()
             .filter(|migration| core_versions.contains(&migration.version))
             .cloned()
@@ -338,6 +356,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                     .cloned(),
             )
             .collect::<Vec<_>>();
+        configure_journal_execution_import_transaction_mode(&mut ordered);
         let ordered_migrator = Migrator {
             migrations: Cow::Owned(ordered),
             locking: false,
