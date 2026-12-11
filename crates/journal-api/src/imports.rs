@@ -150,6 +150,7 @@ pub async fn import_trades(
         .bind(trade.gross_pnl).bind(trade.commission).bind(trade.swap).bind(trade.other_fees).bind(trade.net_pnl)
         .bind(&trade.pnl_currency).bind(trade.risk_amount).bind(trade.r_multiple).bind(&trade.session).bind(&trade.timeframe).bind(&trade.timezone).bind(trade.mfe_r).bind(trade.mae_r).bind(&trade.notes).bind(sqlx::types::Json(&trade.tags)).bind(trade.setup_valid).bind(trade.rules_followed).bind(trade.emotional_trade).bind(trade.mistake).bind(&trade.mistake_notes).bind(trade.discipline_score).bind(sqlx::types::Json(&trade.acknowledged_warnings))
         .bind(sqlx::types::Json(&checklist_payload)).bind(sqlx::types::Json(&source_payload))
+        .bind(&raw_symbol).bind(sqlx::types::Json(&source_metadata))
         .fetch_optional(&mut *tx).await;
         match inserted {
             Ok(Some(row)) => {
