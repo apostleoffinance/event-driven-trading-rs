@@ -124,16 +124,14 @@ pub async fn migrate(pool: &PgPool) -> PersistenceResult<()> {
         .execute(&mut *connection)
         .await;
 
-    match (migration_result, unlock_result) {
-        (Err(error), _) => Err(error),
-        (Ok(()), Ok(_)) => Ok(()),
-        (Ok(()), Err(error)) => {
-            // Do not return a pooled connection that might still hold the
-            // session-level advisory lock.
-            let _ = connection.close().await;
-            Err(error.into())
-        }
+    if unlock_result.is_err() {
+        // Do not return a pooled connection that might still hold the
+        // session-level advisory lock, even when migration execution failed.
+        let _ = connection.close().await;
     }
+    migration_result?;
+    unlock_result?;
+    Ok(())
 }
 
 async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> {
