@@ -187,7 +187,7 @@ export const journalApi = {
     requireApiMode();
     const query = new URLSearchParams({journal_account_id:input.journal_account_id});
     return (await apiRequest<DataEnvelope<Mt5ImportPreview>>(
-      \`/api/v1/journal/import/mt5/preview?\${query.toString()}\`,
+      "/api/v1/journal/import/mt5/preview?" + query.toString(),
       {method:"POST",service:"journal",headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","X-File-Name":input.file.name},body:input.file}
     )).data;
   },
