@@ -7,7 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use chrono::{DateTime, FixedOffset, NaiveDateTime, Utc};
+use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, Utc};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -76,12 +76,31 @@ impl OffsetSchedule {
     }
 
     fn offset_for(&self, local: NaiveDateTime) -> Result<FixedOffset, String> {
-        let minutes = self.transitions.iter()
-            .filter(|(effective_at, _)| local >= *effective_at)
-            .map(|(_, offset)| *offset)
-            .last()
-            .unwrap_or(self.base_offset_minutes);
-        FixedOffset::east_opt(minutes * 60)
+        let mut current = self.base_offset_minutes;
+        for (effective_at, next) in &self.transitions {
+            if *next < current {
+                let repeated_minutes = current - *next;
+                let ambiguous_start = *effective_at - Duration::minutes(repeated_minutes as i64);
+                if local >= ambiguous_start && local < *effective_at {
+                    return Err(format!(
+                        "MT5 timestamp {local} falls inside a repeated server-clock interval. Add an explicit source-time correction or resolve this row before import."
+                    ));
+                }
+            } else if *next > current {
+                let missing_end = *effective_at + Duration::minutes((*next - current) as i64);
+                if local >= *effective_at && local < missing_end {
+                    return Err(format!(
+                        "MT5 timestamp {local} falls inside a skipped server-clock interval and cannot be converted safely."
+                    ));
+                }
+            }
+            if local >= *effective_at {
+                current = *next;
+            } else {
+                break;
+            }
+        }
+        FixedOffset::east_opt(current * 60)
             .ok_or_else(|| "The selected server UTC offset is invalid.".to_owned())
     }
 
