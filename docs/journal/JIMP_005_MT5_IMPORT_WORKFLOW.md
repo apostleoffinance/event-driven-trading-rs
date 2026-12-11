@@ -18,7 +18,7 @@ This is a historical Journal import only. It does not create OMS orders, fills, 
 
 ## Endpoints
 
-### POST /api/v1/journal/import/mt5/preview?journal_account_id=<id>
+### POST /api/v1/journal/import/mt5/preview?journal_account_id=<id>&file_name=<filename>
 
 Authenticated raw XLSX body.
 
@@ -31,7 +31,7 @@ Limits:
 - Existing engine XLSX ZIP expansion/entry/sheet/row/column limits also apply.
 - At most 10,000 positions and 20,000 deal executions.
 
-The selected Journal account is explicit. The report's account number is displayed and compared with journal_accounts.external_account_id when one is configured; a mismatch or absent link becomes an acknowledgement warning. The report is never silently attached to a broker account.
+The original filename is passed as the file_name query parameter and sanitized server-side. The selected Journal account is explicit. The report's account number is displayed and compared with journal_accounts.external_account_id when one is configured; a mismatch or absent link becomes an acknowledgement warning. The report is never silently attached to a broker account.
 
 ### POST /api/v1/journal/import/mt5/confirm
 
