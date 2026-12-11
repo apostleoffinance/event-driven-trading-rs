@@ -5,7 +5,8 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use chrono::Utc;
+use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
 use serde::Deserialize;
 use sqlx::Row;
 
@@ -19,6 +20,39 @@ pub struct ImportRequest {
     pub journal_account_id: String,
     pub source_system: String,
     pub trades: Vec<TradeWrite>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ExecutionImportRequest {
+    pub journal_account_id: String,
+    pub source_system: String,
+    pub executions: Vec<ExecutionWrite>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ExecutionWrite {
+    pub source_execution_id: String,
+    pub source_position_id: Option<String>,
+    pub source_deal_id: Option<String>,
+    pub raw_symbol: Option<String>,
+    pub execution_type: domain::JournalExecutionType,
+    pub side: domain::JournalExecutionSide,
+    pub executed_at: DateTime<Utc>,
+    pub quantity: Decimal,
+    pub price: Decimal,
+    #[serde(default)]
+    pub commission: Decimal,
+    #[serde(default)]
+    pub swap: Decimal,
+    #[serde(default)]
+    pub other_fees: Decimal,
+    pub realized_pnl: Option<Decimal>,
+    #[serde(default = "default_source_metadata")]
+    pub source_metadata: serde_json::Value,
+}
+
+fn default_source_metadata() -> serde_json::Value {
+    serde_json::json!({})
 }
 
 pub async fn import_trades(
@@ -63,6 +97,10 @@ pub async fn import_trades(
         let mut write = write;
         let checklist_payload = write.checklist.clone();
         let source_payload = write.source_payload.clone();
+        let source_position_id = write.source_position_id.clone();
+        let source_deal_id = write.source_deal_id.clone();
+        let raw_symbol = write.raw_symbol.clone();
+        let source_metadata = write.source_metadata.clone();
         write.journal_account_id = input.journal_account_id.clone();
         write.source_system = Some(source_system.to_owned());
         write.source_trade_id = Some(external_id.clone());
@@ -100,8 +138,8 @@ pub async fn import_trades(
         let inserted=sqlx::query(r#"
             INSERT INTO journal_trades(id,owner_id,journal_account_id,setup_id,symbol,direction,status,source,
               source_system,source_trade_id,opened_at,closed_at,quantity,entry_price,exit_price,stop_loss,take_profit,
-              gross_pnl,commission,swap,other_fees,net_pnl,pnl_currency,risk_amount,r_multiple,session,timeframe,timezone,mfe_r,mae_r,notes,tags,setup_valid,rules_followed,emotional_trade,mistake,mistake_notes,discipline_score,acknowledged_warnings,checklist,source_payload)
-            VALUES($1,$2,$3,$4,$5,$6,$7,'legacy_import',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40)
+              gross_pnl,commission,swap,other_fees,net_pnl,pnl_currency,risk_amount,r_multiple,session,timeframe,timezone,mfe_r,mae_r,notes,tags,setup_valid,rules_followed,emotional_trade,mistake,mistake_notes,discipline_score,acknowledged_warnings,checklist,source_payload,raw_symbol,source_metadata)
+            VALUES($1,$2,$3,$4,$5,$6,$7,'legacy_import',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42)
             ON CONFLICT (journal_account_id,source_system,source_trade_id)
               WHERE source_system IS NOT NULL AND source_trade_id IS NOT NULL DO NOTHING
             RETURNING id
@@ -118,9 +156,9 @@ pub async fn import_trades(
                 let trade_id: String = row.get("id");
                 let payload =
                     serde_json::to_value(&trade).unwrap_or_else(|_| serde_json::json!({}));
-                if sqlx::query("INSERT INTO journal_trade_source_records(id,owner_id,journal_account_id,trade_id,import_batch_id,source_system,source_record_id,source_position_id,source_deal_id,raw_symbol,source_opened_at,source_closed_at,source_payload) VALUES($1,$2,$3,$4,$5,$6,$7,NULL,NULL,$8,$9,$10,$11)")
+                if sqlx::query("INSERT INTO journal_trade_source_records(id,owner_id,journal_account_id,trade_id,import_batch_id,source_system,source_record_id,source_position_id,source_deal_id,raw_symbol,source_opened_at,source_closed_at,source_payload) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)")
                     .bind(uuid::Uuid::new_v4().to_string()).bind(&claims.sub).bind(&input.journal_account_id).bind(&trade_id)
-                    .bind(&batch_id).bind(source_system).bind(&external_id).bind(&trade.symbol).bind(trade.opened_at).bind(trade.closed_at).bind(payload)
+                    .bind(&batch_id).bind(source_system).bind(&external_id).bind(&source_position_id).bind(&source_deal_id).bind(raw_symbol.as_deref().unwrap_or(&trade.symbol)).bind(trade.opened_at).bind(trade.closed_at).bind(payload)
                     .execute(&mut *tx).await.is_err() { return internal(); }
                 imported += 1;
             }
@@ -141,4 +179,127 @@ pub async fn import_trades(
 
 fn internal() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":{"code":"internal_error","message":"Journal import failed"}}))).into_response()
+}
+
+
+/// Import raw broker executions as unlinked Journal facts. This endpoint does
+/// not fabricate a JournalTrade; reconstruction is a separate deterministic step.
+pub async fn import_executions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ExecutionImportRequest>,
+) -> Response {
+    let claims = match state.auth.authenticate(&headers) {
+        Ok(c) => c,
+        Err(e) => return e.into_response(),
+    };
+    let source_system = input.source_system.trim();
+    if source_system.is_empty() || source_system.len() > 100
+        || input.executions.is_empty() || input.executions.len() > 10_000
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":{"code":"invalid_execution_import","message":"source_system is required and import must contain 1–10000 executions"}
+        }))).into_response();
+    }
+    let account_exists = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM journal_accounts WHERE owner_id=$1 AND id=$2 AND archived=FALSE)"
+    )
+    .bind(&claims.sub).bind(&input.journal_account_id)
+    .fetch_one(state.store.pool()).await.unwrap_or(false);
+    if !account_exists {
+        return (StatusCode::NOT_FOUND, Json(serde_json::json!({
+            "error":{"code":"account_not_found","message":"Journal account not found"}
+        }))).into_response();
+    }
+
+    let batch_id = uuid::Uuid::new_v4().to_string();
+    let mut tx = match state.store.pool().begin().await {
+        Ok(tx) => tx,
+        Err(_) => return internal(),
+    };
+    if sqlx::query("INSERT INTO journal_import_batches(id,owner_id,journal_account_id,source_system,status,source_record_count) VALUES($1,$2,$3,$4,'running',$5)")
+        .bind(&batch_id).bind(&claims.sub).bind(&input.journal_account_id)
+        .bind(source_system).bind(input.executions.len() as i64)
+        .execute(&mut *tx).await.is_err() {
+        return internal();
+    }
+
+    let mut imported = 0i64;
+    let mut skipped = 0i64;
+    for write in input.executions {
+        let external_id = write.source_execution_id.trim();
+        if external_id.is_empty() || external_id.len() > 200 {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+                "error":{"code":"source_execution_id_required","message":"Every execution requires a source_execution_id"}
+            }))).into_response();
+        }
+        let execution = domain::JournalTradeExecution {
+            id: uuid::Uuid::new_v4().to_string(),
+            owner_id: claims.sub.clone(),
+            journal_account_id: input.journal_account_id.clone(),
+            trade_id: None,
+            source_system: Some(source_system.to_owned()),
+            source_execution_id: Some(external_id.to_owned()),
+            source_position_id: write.source_position_id,
+            source_deal_id: write.source_deal_id,
+            raw_symbol: write.raw_symbol,
+            execution_type: write.execution_type,
+            side: write.side,
+            executed_at: write.executed_at,
+            quantity: write.quantity,
+            price: write.price,
+            commission: write.commission,
+            swap: write.swap,
+            other_fees: write.other_fees,
+            realized_pnl: write.realized_pnl,
+            source_metadata: write.source_metadata,
+        };
+        if let Err(error) = execution.validate() {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+                "error":{"code":"invalid_execution","message":error.to_string(),"source_execution_id":external_id}
+            }))).into_response();
+        }
+        let execution_type = match execution.execution_type {
+            domain::JournalExecutionType::Entry => "entry",
+            domain::JournalExecutionType::Exit => "exit",
+        };
+        let side = match execution.side {
+            domain::JournalExecutionSide::Buy => "buy",
+            domain::JournalExecutionSide::Sell => "sell",
+        };
+        let inserted = sqlx::query(
+            r#"INSERT INTO journal_trade_executions(
+                id,owner_id,journal_account_id,trade_id,source_system,source_execution_id,
+                source_position_id,source_deal_id,raw_symbol,execution_type,side,executed_at,
+                quantity,price,commission,swap,other_fees,realized_pnl,metadata,source_metadata
+            ) VALUES($1,$2,$3,NULL,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18)
+            ON CONFLICT DO NOTHING"#,
+        )
+        .bind(&execution.id).bind(&execution.owner_id).bind(&execution.journal_account_id)
+        .bind(source_system).bind(&execution.source_execution_id).bind(&execution.source_position_id)
+        .bind(&execution.source_deal_id).bind(&execution.raw_symbol).bind(execution_type).bind(side)
+        .bind(execution.executed_at).bind(execution.quantity).bind(execution.price)
+        .bind(execution.commission).bind(execution.swap).bind(execution.other_fees)
+        .bind(execution.realized_pnl).bind(sqlx::types::Json(&execution.source_metadata))
+        .execute(&mut *tx).await;
+        match inserted {
+            Ok(result) if result.rows_affected() == 1 => imported += 1,
+            Ok(_) => skipped += 1,
+            Err(_) => return internal(),
+        }
+    }
+    if sqlx::query("UPDATE journal_import_batches SET status='completed',imported_count=$2,skipped_count=$3,failed_count=0,completed_at=$4,reconciliation=$5 WHERE owner_id=$1 AND id=$6")
+        .bind(&claims.sub).bind(imported).bind(skipped).bind(Utc::now())
+        .bind(serde_json::json!({"source_count":imported+skipped,"inserted":imported,"duplicates":skipped,"execution_records":true}))
+        .bind(&batch_id).execute(&mut *tx).await.is_err() {
+        return internal();
+    }
+    if tx.commit().await.is_err() {
+        return internal();
+    }
+    (StatusCode::CREATED, Json(serde_json::json!({
+        "data":{"batch_id":batch_id,"source_system":source_system,"source_count":imported+skipped,
+        "imported_count":imported,"skipped_count":skipped,"failed_count":0,"status":"completed",
+        "linked_to_trade":false}
+    }))).into_response()
 }
