@@ -29,6 +29,20 @@ export type JournalRiskPolicy = {
   daily_reset_timezone: string; notes: string | null;
 };
 export type JournalRiskPolicyEnvelope = { policy: JournalRiskPolicy; version: number; updated_at: string | null; account_currency?: string };
+
+export type Mt5ImportIssue = {severity:"info"|"warning"|"error";code:string;message:string;section?:string|null;row?:number|null;source_id?:string|null};
+export type Mt5ImportPreview = {
+  preview_id:string;status:string;expires_in_minutes:number;
+  journal_account:{id:string;currency:string};
+  report:{platform:string;profile:string;account:{account_number?:string|null;currency?:string|null;broker_server?:string|null;environment?:string|null;margin_mode?:string|null;account_name?:string|null;company?:string|null};totals:Record<string,string|number|null>;source_file_name?:string|null;source_file_sha256:string};
+  counts:{trades:number;executions:number};
+  trades:Array<{source_trade_id:string;symbol:string;direction:"long"|"short";status:"open"|"closed";opened_at:{raw:string};closed_at?:{raw:string}|null;quantity:string;entry_price:string;exit_price?:string|null;gross_pnl?:string|null;net_pnl?:string|null}>;
+  executions:Array<{source_execution_id:string;source_position_id?:string|null;symbol:string;kind:"entry"|"exit";side:"long"|"short";executed_at:{raw:string};quantity:string;price:string}>;
+  issues:Mt5ImportIssue[];
+  account_warnings:Array<{severity:"warning";code:string;message:string}>;
+};
+export type Mt5ImportResult = {batch_id:string;status:string;trades:{imported:number;skipped:number};executions:{imported:number;skipped:number};source_file_sha256:string};
+
 export type JournalTrade = {
   id: string; journal_account_id: string; setup_id?: string | null; symbol: string;
   direction: "long" | "short"; status: string; source: string; source_system?: string | null;
@@ -167,6 +181,22 @@ export const journalApi = {
   },
   async createSetup(input: { name: string; description?: string; rules_json?: Record<string, unknown> }) {
     requireApiMode(); return (await apiRequest<DataEnvelope<JournalSetup>>("/api/v1/journal/setups", { method: "POST", service: "journal", body: JSON.stringify(input) })).data;
+  },
+
+  async previewMt5Import(input: {journal_account_id:string;file:File}) {
+    requireApiMode();
+    const query = new URLSearchParams({journal_account_id:input.journal_account_id,file_name:input.file.name});
+    return (await apiRequest<DataEnvelope<Mt5ImportPreview>>(
+      "/api/v1/journal/import/mt5/preview?" + query.toString(),
+      {method:"POST",service:"journal",headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},body:input.file}
+    )).data;
+  },
+  async confirmMt5Import(input: {preview_id:string;base_utc_offset_minutes:number;offset_transitions:Array<{effective_at:string;offset_minutes:number}>;acknowledged_warning_codes:string[]}) {
+    requireApiMode();
+    return (await apiRequest<DataEnvelope<Mt5ImportResult>>(
+      "/api/v1/journal/import/mt5/confirm",
+      {method:"POST",service:"journal",body:JSON.stringify(input)}
+    )).data;
   },
   async previewCsvImport(input: {journal_account_id:string;source_system:string;csv_content:string}) {
     requireApiMode();

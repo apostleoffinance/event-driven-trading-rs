@@ -1,0 +1,598 @@
+//! Authenticated MT5 XLSX import: server-side preview, explicit confirmation,
+//! owner-scoped persistence, and source-identity idempotency.
+use axum::{
+    body::Bytes,
+    extract::{Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
+use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, Utc};
+use rust_decimal::Decimal;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sqlx::Row;
+use trade_import_engine::{
+    import_report, ExecutionKind, ImportPreview, Severity, TradeStatus, TradingPlatform,
+    ValidationIssue, MAX_UPLOAD_BYTES,
+};
+
+use crate::AppState;
+
+const SOURCE_SYSTEM: &str = "mt5";
+const PREVIEW_TTL_MINUTES: i64 = 30;
+
+#[derive(Debug, Deserialize)]
+pub struct PreviewQuery {
+    pub journal_account_id: String,
+    pub file_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ConfirmRequest {
+    pub preview_id: String,
+    /// Offset used before the first explicit transition.
+    pub base_utc_offset_minutes: i32,
+    /// Broker-confirmed effective local server timestamps and the offset
+    /// applying from each transition onward (for DST/history changes).
+    #[serde(default)]
+    pub offset_transitions: Vec<OffsetTransition>,
+    #[serde(default)]
+    pub acknowledged_warning_codes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct OffsetTransition {
+    pub effective_at: String,
+    pub offset_minutes: i32,
+}
+
+#[derive(Debug, Clone)]
+struct OffsetSchedule {
+    base_offset_minutes: i32,
+    transitions: Vec<(NaiveDateTime, i32)>,
+}
+
+impl OffsetSchedule {
+    fn new(base_offset_minutes: i32, transitions: &[OffsetTransition]) -> Result<Self, String> {
+        if !(-720..=840).contains(&base_offset_minutes) || transitions.len() > 16 {
+            return Err("The base UTC offset or number of timezone transitions is outside the supported range.".into());
+        }
+        let mut parsed = Vec::with_capacity(transitions.len());
+        let mut previous: Option<NaiveDateTime> = None;
+        for transition in transitions {
+            if !(-720..=840).contains(&transition.offset_minutes) {
+                return Err("Every timezone transition offset must be between -720 and +840 minutes.".into());
+            }
+            let effective_at = NaiveDateTime::parse_from_str(&transition.effective_at, "%Y-%m-%d %H:%M:%S")
+                .or_else(|_| NaiveDateTime::parse_from_str(&transition.effective_at, "%Y.%m.%d %H:%M:%S"))
+                .map_err(|_| "Timezone transition timestamps must use YYYY-MM-DD HH:mm:ss.".to_owned())?;
+            if previous.is_some_and(|value| effective_at <= value) {
+                return Err("Timezone transitions must be in strictly increasing effective-time order.".into());
+            }
+            previous = Some(effective_at);
+            parsed.push((effective_at, transition.offset_minutes));
+        }
+        Ok(Self { base_offset_minutes, transitions: parsed })
+    }
+
+    fn offset_for(&self, local: NaiveDateTime) -> Result<FixedOffset, String> {
+        let mut current = self.base_offset_minutes;
+        for (effective_at, next) in &self.transitions {
+            if *next < current {
+                let repeated_minutes = current - *next;
+                let ambiguous_start = *effective_at - Duration::minutes(repeated_minutes as i64);
+                if local >= ambiguous_start && local < *effective_at {
+                    return Err(format!(
+                        "MT5 timestamp {local} falls inside a repeated server-clock interval. Add an explicit source-time correction or resolve this row before import."
+                    ));
+                }
+            } else if *next > current {
+                let missing_end = *effective_at + Duration::minutes((*next - current) as i64);
+                if local >= *effective_at && local < missing_end {
+                    return Err(format!(
+                        "MT5 timestamp {local} falls inside a skipped server-clock interval and cannot be converted safely."
+                    ));
+                }
+            }
+            if local >= *effective_at {
+                current = *next;
+            } else {
+                break;
+            }
+        }
+        FixedOffset::east_opt(current * 60)
+            .ok_or_else(|| "The selected server UTC offset is invalid.".to_owned())
+    }
+
+    fn metadata(&self) -> Value {
+        json!({
+            "base_utc_offset_minutes":self.base_offset_minutes,
+            "offset_transitions":self.transitions.iter().map(|(at,minutes)|json!({
+                "effective_at":at.format("%Y-%m-%d %H:%M:%S").to_string(),
+                "offset_minutes":minutes
+            })).collect::<Vec<_>>()
+        })
+    }
+}
+
+fn error(status: StatusCode, code: &str, message: &str) -> Response {
+    (status, Json(json!({"error":{"code":code,"message":message}}))).into_response()
+}
+
+fn source_time(raw: &str, schedule: &OffsetSchedule) -> Result<DateTime<Utc>, String> {
+    let local = NaiveDateTime::parse_from_str(raw, "%Y.%m.%d %H:%M:%S")
+        .or_else(|_| NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S"))
+        .map_err(|_| format!("Unsupported MT5 timestamp: {raw}"))?;
+    let offset = schedule.offset_for(local)?;
+    local
+        .and_local_timezone(offset)
+        .single()
+        .map(|value| value.with_timezone(&Utc))
+        .ok_or_else(|| format!("Could not resolve MT5 timestamp: {raw}"))
+}
+
+fn decimal_or_zero(value: Option<Decimal>) -> Decimal {
+    value.unwrap_or(Decimal::ZERO)
+}
+
+fn trade_timestamp(value: &trade_import_engine::SourceTimestamp, schedule: &OffsetSchedule) -> Result<DateTime<Utc>, String> {
+    source_time(&value.raw, schedule)
+}
+
+fn execution_timestamp(value: &trade_import_engine::SourceTimestamp, schedule: &OffsetSchedule) -> Result<DateTime<Utc>, String> {
+    source_time(&value.raw, schedule)
+}
+
+fn source_metadata(preview: &ImportPreview, schedule: &OffsetSchedule, fee_completeness: Value) -> Value {
+    json!({
+        "import_format":"xlsx",
+        "source_file_sha256":preview.source_file_sha256,
+        "source_file_name":preview.source_file_name,
+        "report_profile":preview.report_profile,
+        "normalizer_version":preview.normalizer_version,
+        "source_account":preview.account,
+        "server_time_offset_schedule":schedule.metadata(),
+        "source_fee_completeness":fee_completeness
+    })
+}
+
+/// Upload raw XLSX bytes. The account is explicitly selected by the signed-in
+/// user; report account identity is shown in the preview and never auto-links.
+pub async fn preview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<PreviewQuery>,
+    body: Bytes,
+) -> Response {
+    let claims = match state.auth.authenticate(&headers) {
+        Ok(value) => value,
+        Err(auth_error) => return auth_error.into_response(),
+    };
+    if query.journal_account_id.trim().is_empty() {
+        return error(StatusCode::BAD_REQUEST, "journal_account_required", "Choose a Journal account.");
+    }
+    if body.is_empty() || body.len() > MAX_UPLOAD_BYTES {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "invalid_upload_size", "The XLSX upload must be between 1 byte and 10 MiB.");
+    }
+    let content_type = headers.get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok()).unwrap_or("");
+    if !content_type.is_empty()
+        && !content_type.contains("spreadsheetml")
+        && !content_type.contains("octet-stream")
+    {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_content_type", "Upload an XLSX workbook.");
+    }
+    let filename = query.file_name.as_deref()
+        .map(|value| value.rsplit(|character| character == '/' || character == '\\').next().unwrap_or(value).trim())
+        .filter(|value| !value.is_empty() && value.len() <= 180 && !value.chars().any(char::is_control))
+        .unwrap_or("mt5-trade-history.xlsx");
+    if !filename.to_ascii_lowercase().ends_with(".xlsx") {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "xlsx_required", "This endpoint accepts MT5 XLSX reports only.");
+    }
+
+    let account = sqlx::query(
+        "SELECT currency, external_account_id FROM journal_accounts WHERE owner_id=$1 AND id=$2 AND archived=FALSE"
+    )
+    .bind(&claims.sub)
+    .bind(&query.journal_account_id)
+    .fetch_optional(state.store.pool()).await;
+    let account = match account {
+        Ok(Some(value)) => value,
+        Ok(None) => return error(StatusCode::NOT_FOUND, "account_not_found", "Journal account not found."),
+        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Could not validate the Journal account."),
+    };
+    let journal_currency: String = account.get("currency");
+    let external_account_id: Option<String> = account.get("external_account_id");
+
+    let parsed = match import_report(&body, Some(filename)) {
+        Ok(value) => value,
+        Err(value) => return error(StatusCode::UNPROCESSABLE_ENTITY, "mt5_report_invalid", &value.to_string()),
+    };
+    if parsed.platform != TradingPlatform::Mt5 {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "unsupported_report", "The workbook is not a supported MT5 Trade History report.");
+    }
+    if parsed.trades.is_empty() {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "empty_report", "No MT5 positions were found in this report.");
+    }
+    if parsed.trades.len() > 10_000 || parsed.executions.len() > 20_000 {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "report_record_limit", "The report exceeds the supported trade or execution count.");
+    }
+
+    let mut preview = parsed;
+    let mut account_warnings = Vec::new();
+    if let (Some(report_id), Some(linked_id)) = (preview.account.account_number.as_deref(), external_account_id.as_deref()) {
+        if report_id != linked_id {
+            account_warnings.push(json!({
+                "severity":"warning","code":"account_identity_mismatch",
+                "message":"The MT5 account number differs from the Journal account's linked external account ID. Verify the destination before confirming."
+            }));
+        }
+    } else {
+        account_warnings.push(json!({
+            "severity":"warning","code":"account_identity_unlinked",
+            "message":"The report account number is not linked to this Journal account. The destination was selected manually."
+        }));
+    }
+    if preview.account.currency.as_deref().is_some_and(|currency| currency != journal_currency) {
+        account_warnings.push(json!({
+            "severity":"warning","code":"account_currency_mismatch",
+            "message":format!("The report currency ({}) differs from the Journal account currency ({}). No currency conversion will be performed.", preview.account.currency.as_deref().unwrap_or("unknown"), journal_currency)
+        }));
+    }
+
+    for warning in &account_warnings {
+        let code = warning.get("code").and_then(Value::as_str).unwrap_or("account_warning");
+        let message = warning.get("message").and_then(Value::as_str).unwrap_or("Verify the selected Journal account.");
+        preview.issues.push(ValidationIssue {
+            severity: Severity::Warning,
+            code: code.to_owned(),
+            message: message.to_owned(),
+            section: Some("Account".into()),
+            row: None,
+            source_id: preview.account.account_number.clone(),
+        });
+    }
+
+    // Opportunistic cleanup: keep completed audit records, but do not retain stale
+    // unconfirmed payloads indefinitely.
+    let _ = sqlx::query("DELETE FROM journal_import_previews WHERE status <> 'confirmed' AND expires_at < NOW() - INTERVAL '1 day'")
+        .execute(state.store.pool()).await;
+
+    let preview_id = uuid::Uuid::new_v4().to_string();
+    let payload = match serde_json::to_value(&preview) {
+        Ok(value) => value,
+        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "preview_serialization_failed", "Could not stage the import preview."),
+    };
+    let inserted = sqlx::query(
+        r#"INSERT INTO journal_import_previews
+           (id,owner_id,journal_account_id,source_system,source_file_sha256,source_file_name,status,preview_payload,expires_at)
+           VALUES($1,$2,$3,$4,$5,$6,'pending',$7,NOW()+($8::BIGINT * INTERVAL '1 minute'))"#
+    )
+    .bind(&preview_id)
+    .bind(&claims.sub)
+    .bind(&query.journal_account_id)
+    .bind(SOURCE_SYSTEM)
+    .bind(&preview.source_file_sha256)
+    .bind(filename)
+    .bind(sqlx::types::Json(payload))
+    .bind(PREVIEW_TTL_MINUTES)
+    .execute(state.store.pool()).await;
+    if inserted.is_err() {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "preview_stage_failed", "Could not stage the import preview.");
+    }
+
+    (StatusCode::OK, Json(json!({
+        "data":{
+            "preview_id":preview_id,
+            "status":"pending_confirmation",
+            "expires_in_minutes":PREVIEW_TTL_MINUTES,
+            "journal_account":{"id":query.journal_account_id,"currency":journal_currency},
+            "report":{
+                "platform":"mt5","profile":preview.report_profile,
+                "account":preview.account,"totals":preview.totals,
+                "source_file_name":preview.source_file_name,
+                "source_file_sha256":preview.source_file_sha256
+            },
+            "counts":{"trades":preview.trades.len(),"executions":preview.executions.len()},
+            "trades":preview.trades,
+            "executions":preview.executions,
+            "issues":preview.issues,
+            "account_warnings":account_warnings
+        }
+    }))).into_response()
+}
+
+/// Confirm and persist the exact server-staged preview. Trade rows, source
+/// records, executions, and batch accounting commit in one transaction.
+pub async fn confirm(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ConfirmRequest>,
+) -> Response {
+    let claims = match state.auth.authenticate(&headers) {
+        Ok(value) => value,
+        Err(auth_error) => return auth_error.into_response(),
+    };
+    if input.preview_id.trim().is_empty() {
+        return error(StatusCode::BAD_REQUEST, "invalid_confirmation", "A preview ID is required.");
+    }
+    let schedule = match OffsetSchedule::new(input.base_utc_offset_minutes, &input.offset_transitions) {
+        Ok(value) => value,
+        Err(message) => return error(StatusCode::BAD_REQUEST, "invalid_server_offset_schedule", &message),
+    };
+    let mut tx = match state.store.pool().begin().await {
+        Ok(value) => value,
+        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Could not begin import transaction."),
+    };
+    let staged = sqlx::query(
+        r#"SELECT journal_account_id,source_system,preview_payload,status,expires_at
+           FROM journal_import_previews
+           WHERE id=$1 AND owner_id=$2
+           FOR UPDATE"#
+    )
+    .bind(&input.preview_id)
+    .bind(&claims.sub)
+    .fetch_optional(&mut *tx).await;
+    let staged = match staged {
+        Ok(Some(value)) => value,
+        Ok(None) => return error(StatusCode::NOT_FOUND, "preview_not_found", "Import preview not found."),
+        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Could not load import preview."),
+    };
+    let status: String = staged.get("status");
+    let expires_at: DateTime<Utc> = staged.get("expires_at");
+    if status != "pending" {
+        return error(StatusCode::CONFLICT, "preview_already_used", "This import preview is no longer pending.");
+    }
+    if expires_at <= Utc::now() {
+        let _ = sqlx::query("UPDATE journal_import_previews SET status='expired' WHERE id=$1 AND owner_id=$2")
+            .bind(&input.preview_id).bind(&claims.sub).execute(&mut *tx).await;
+        let _ = tx.commit().await;
+        return error(StatusCode::GONE, "preview_expired", "The preview expired. Upload the report again.");
+    }
+    let journal_account_id: String = staged.get("journal_account_id");
+    let source_system: String = staged.get("source_system");
+    let payload: sqlx::types::Json<Value> = staged.get("preview_payload");
+    let preview: ImportPreview = match serde_json::from_value(payload.0) {
+        Ok(value) => value,
+        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "preview_corrupt", "The staged preview could not be decoded."),
+    };
+
+    if preview.issues.iter().any(|issue| issue.severity == Severity::Error) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "report_validation_failed", "The MT5 report contains blocking validation errors and cannot be imported.");
+    }
+
+    let mut required_acknowledgements = preview.issues.iter()
+        .filter(|issue| issue.severity == Severity::Warning && issue.code != "server_timezone_unconfirmed")
+        .map(|issue| issue.code.clone()).collect::<Vec<_>>();
+    required_acknowledgements.sort();
+    required_acknowledgements.dedup();
+    let mut supplied = input.acknowledged_warning_codes.clone();
+    supplied.sort();
+    supplied.dedup();
+    if required_acknowledgements.iter().any(|code| !supplied.contains(code)) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "warnings_not_acknowledged", "Review and acknowledge every validation warning before confirming the import.");
+    }
+    if preview.account.currency.as_deref().is_none() {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "report_currency_missing", "The report does not identify an account currency; the import cannot safely assign P&L currency.");
+    }
+    if preview.trades.iter().any(|trade| trade.commission.is_none() || trade.swap.is_none() || trade.other_fees.is_none()) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "incomplete_position_fees", "At least one position is missing source commission, swap, or complete deal fees. Re-export the complete MT5 Trade History report; unknown fees will not be recorded as zero.");
+    }
+    if preview.trades.iter().any(|trade| trade.status == TradeStatus::Closed && (trade.closed_at.is_none() || trade.exit_price.is_none())) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "closed_position_incomplete", "A closed position is missing its close timestamp or exit price.");
+    }
+
+    // Lock the destination account again inside the transaction. The preview
+    // cannot outlive account ownership or archive-state changes.
+    let account_exists = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM journal_accounts WHERE owner_id=$1 AND id=$2 AND archived=FALSE)"
+    ).bind(&claims.sub).bind(&journal_account_id).fetch_one(&mut *tx).await;
+    if !matches!(account_exists, Ok(true)) {
+        return error(StatusCode::NOT_FOUND, "account_not_found", "Journal account is no longer available.");
+    }
+
+    let batch_id = uuid::Uuid::new_v4().to_string();
+    if sqlx::query("INSERT INTO journal_import_batches(id,owner_id,journal_account_id,source_system,status,source_record_count,metadata) VALUES($1,$2,$3,$4,'running',$5,$6)")
+        .bind(&batch_id).bind(&claims.sub).bind(&journal_account_id).bind(&source_system)
+        .bind((preview.trades.len()+preview.executions.len()) as i64)
+        .bind(sqlx::types::Json(json!({"preview_id":input.preview_id,"source_file_sha256":preview.source_file_sha256,"source_file_name":preview.source_file_name,"report_profile":preview.report_profile,"source_account":preview.account,"source_report_totals":preview.totals})))
+        .execute(&mut *tx).await.is_err() {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "batch_create_failed", "Could not create the import batch.");
+    }
+
+    let mut trade_ids = std::collections::HashMap::<String,String>::new();
+    let mut trades_imported = 0i64;
+    let mut trades_skipped = 0i64;
+    for trade in &preview.trades {
+        let opened_at = match trade_timestamp(&trade.opened_at, &schedule) {
+            Ok(value) => value,
+            Err(message) => return error(StatusCode::UNPROCESSABLE_ENTITY, "timestamp_invalid", &message),
+        };
+        let closed_at = match trade.closed_at.as_ref().map(|value| trade_timestamp(value, &schedule)).transpose() {
+            Ok(value) => value,
+            Err(message) => return error(StatusCode::UNPROCESSABLE_ENTITY, "timestamp_invalid", &message),
+        };
+        if closed_at.as_ref().is_some_and(|closed| closed < &opened_at) {
+            return error(StatusCode::UNPROCESSABLE_ENTITY, "invalid_trade_lifecycle", "A converted close timestamp is earlier than its open timestamp. Verify the broker offset schedule.");
+        }
+        let fee_completeness = json!({
+            "commission_known":trade.commission.is_some(),
+            "swap_known":trade.swap.is_some(),
+            "other_fees_known":trade.other_fees.is_some(),
+            "net_pnl_known":trade.net_pnl.is_some()
+        });
+        let metadata = source_metadata(&preview, &schedule, fee_completeness);
+        let trade_id = uuid::Uuid::new_v4().to_string();
+        let direction = match trade.direction { trade_import_engine::Direction::Long => "long", trade_import_engine::Direction::Short => "short" };
+        let status = match trade.status { TradeStatus::Open => "open", TradeStatus::Closed => "closed" };
+        let inserted = sqlx::query(
+            r#"INSERT INTO journal_trades
+               (id,owner_id,journal_account_id,symbol,direction,status,source,source_system,source_trade_id,
+                source_deal_ids,source_payload,opened_at,closed_at,quantity,entry_price,exit_price,stop_loss,
+                take_profit,gross_pnl,commission,swap,other_fees,net_pnl,pnl_currency,raw_symbol,source_metadata)
+               VALUES($1,$2,$3,$4,$5,$6,'mt5',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
+               ON CONFLICT (journal_account_id,source_system,source_trade_id)
+                 WHERE source_system IS NOT NULL AND source_trade_id IS NOT NULL DO NOTHING
+               RETURNING id"#
+        )
+        .bind(&trade_id).bind(&claims.sub).bind(&journal_account_id).bind(&trade.symbol)
+        .bind(direction).bind(status).bind(&source_system).bind(&trade.source_trade_id)
+        .bind(sqlx::types::Json(json!(trade.source_deal_ids)))
+        .bind(sqlx::types::Json(&trade.source_payload))
+        .bind(opened_at).bind(closed_at).bind(trade.quantity).bind(trade.entry_price)
+        .bind(trade.exit_price).bind(trade.stop_loss).bind(trade.take_profit).bind(trade.gross_pnl)
+        .bind(decimal_or_zero(trade.commission)).bind(decimal_or_zero(trade.swap))
+        .bind(decimal_or_zero(trade.other_fees)).bind(trade.net_pnl)
+        .bind(preview.account.currency.as_deref().unwrap_or("USD"))
+        .bind(&trade.raw_symbol).bind(sqlx::types::Json(metadata))
+        .fetch_optional(&mut *tx).await;
+        let persisted_id = match inserted {
+            Ok(Some(row)) => { trades_imported += 1; row.get::<String,_>("id") }
+            Ok(None) => {
+                trades_skipped += 1;
+                match sqlx::query_scalar::<_,String>("SELECT id FROM journal_trades WHERE owner_id=$1 AND journal_account_id=$2 AND source_system=$3 AND source_trade_id=$4")
+                    .bind(&claims.sub).bind(&journal_account_id).bind(&source_system).bind(&trade.source_trade_id)
+                    .fetch_one(&mut *tx).await {
+                    Ok(value)=>value,Err(_)=>return error(StatusCode::INTERNAL_SERVER_ERROR,"duplicate_lookup_failed","Could not resolve an existing source trade.")
+                }
+            }
+            Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR,"trade_persist_failed","A trade could not be persisted; the transaction was not committed."),
+        };
+        trade_ids.insert(trade.source_position_id.clone(), persisted_id.clone());
+        if sqlx::query(
+            r#"INSERT INTO journal_trade_source_records
+               (id,owner_id,journal_account_id,trade_id,import_batch_id,source_system,source_record_id,
+                source_position_id,raw_symbol,source_opened_at,source_closed_at,source_payload)
+               VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+               ON CONFLICT (journal_account_id,source_system,source_record_id) DO NOTHING"#
+        )
+        .bind(uuid::Uuid::new_v4().to_string()).bind(&claims.sub).bind(&journal_account_id)
+        .bind(&persisted_id).bind(&batch_id).bind(&source_system).bind(&trade.source_trade_id)
+        .bind(&trade.source_position_id).bind(&trade.raw_symbol).bind(opened_at).bind(closed_at)
+        .bind(sqlx::types::Json(&trade.source_payload)).execute(&mut *tx).await.is_err() {
+            return error(StatusCode::INTERNAL_SERVER_ERROR,"source_record_persist_failed","A source provenance record could not be persisted.");
+        }
+    }
+
+    let mut executions_imported = 0i64;
+    let mut executions_skipped = 0i64;
+    for execution in &preview.executions {
+        let executed_at = match execution_timestamp(&execution.executed_at, &schedule) {
+            Ok(value) => value,
+            Err(message) => return error(StatusCode::UNPROCESSABLE_ENTITY, "timestamp_invalid", &message),
+        };
+        let trade_id = execution.source_position_id.as_ref().and_then(|id| trade_ids.get(id)).cloned();
+        let execution_type = match execution.kind { ExecutionKind::Entry => "entry", ExecutionKind::Exit => "exit" };
+        let side = match execution.side { trade_import_engine::Direction::Long => "buy", trade_import_engine::Direction::Short => "sell" };
+        let execution_metadata = json!({
+            "import_profile":preview.report_profile,
+            "source_file_sha256":preview.source_file_sha256,
+            "normalizer_version":preview.normalizer_version,
+            "source_fee_fields_known":{
+                "commission":execution.commission.is_some(),
+                "swap":execution.swap.is_some(),
+                "fee":execution.fee.is_some(),
+                "realized_pnl":execution.realized_pnl.is_some()
+            },
+            "source_payload":execution.source_payload
+        });
+        let result = sqlx::query(
+            r#"INSERT INTO journal_trade_executions
+               (id,owner_id,journal_account_id,trade_id,source_system,source_execution_id,
+                source_position_id,source_deal_id,raw_symbol,execution_type,side,executed_at,
+                quantity,price,commission,swap,other_fees,realized_pnl,metadata,source_metadata)
+               VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+               ON CONFLICT (owner_id,journal_account_id,source_system,source_execution_id)
+                 WHERE source_system IS NOT NULL AND source_execution_id IS NOT NULL DO NOTHING"#
+        )
+        .bind(uuid::Uuid::new_v4().to_string()).bind(&claims.sub).bind(&journal_account_id)
+        .bind(trade_id).bind(&source_system).bind(&execution.source_execution_id)
+        .bind(&execution.source_position_id).bind(&execution.source_deal_id)
+        .bind(&execution.symbol).bind(execution_type).bind(side).bind(executed_at)
+        .bind(execution.quantity).bind(execution.price).bind(decimal_or_zero(execution.commission))
+        .bind(decimal_or_zero(execution.swap)).bind(decimal_or_zero(execution.fee))
+        .bind(execution.realized_pnl).bind(sqlx::types::Json(&execution_metadata))
+        .bind(sqlx::types::Json(json!({"source_file_sha256":preview.source_file_sha256,"report_profile":preview.report_profile})))
+        .execute(&mut *tx).await;
+        match result {
+            Ok(value) if value.rows_affected()==1 => executions_imported+=1,
+            Ok(_) => executions_skipped+=1,
+            Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR,"execution_persist_failed","An execution could not be persisted; the transaction was not committed."),
+        }
+    }
+
+    if sqlx::query(
+        "UPDATE journal_import_batches SET status='completed',imported_count=$2,skipped_count=$3,failed_count=0,completed_at=$4,reconciliation=$5 WHERE owner_id=$1 AND id=$6"
+    )
+    .bind(&claims.sub).bind(trades_imported+executions_imported)
+    .bind(trades_skipped+executions_skipped).bind(Utc::now())
+    .bind(sqlx::types::Json(json!({
+        "trades_imported":trades_imported,"trades_skipped":trades_skipped,
+        "executions_imported":executions_imported,"executions_skipped":executions_skipped,
+        "source_file_sha256":preview.source_file_sha256
+    })))
+    .bind(&batch_id).execute(&mut *tx).await.is_err() {
+        return error(StatusCode::INTERNAL_SERVER_ERROR,"batch_finalize_failed","Could not finalize the import batch.");
+    }
+    if sqlx::query("UPDATE journal_import_previews SET status='confirmed',confirmed_at=NOW(),import_batch_id=$3 WHERE id=$1 AND owner_id=$2")
+        .bind(&input.preview_id).bind(&claims.sub).bind(&batch_id).execute(&mut *tx).await.is_err() {
+        return error(StatusCode::INTERNAL_SERVER_ERROR,"preview_finalize_failed","Could not finalize the preview.");
+    }
+    if tx.commit().await.is_err() {
+        return error(StatusCode::INTERNAL_SERVER_ERROR,"import_commit_failed","The import transaction could not be committed.");
+    }
+    (StatusCode::CREATED, Json(json!({
+        "data":{
+            "batch_id":batch_id,"status":"completed",
+            "trades":{"imported":trades_imported,"skipped":trades_skipped},
+            "executions":{"imported":executions_imported,"skipped":executions_skipped},
+            "source_file_sha256":preview.source_file_sha256
+        }
+    }))).into_response()
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offset_schedule_applies_historical_transition() {
+        let schedule = OffsetSchedule::new(180, &[OffsetTransition {
+            effective_at: "2026-10-25 03:00:00".into(),
+            offset_minutes: 120,
+        }]).unwrap();
+        let before = source_time("2026.10.24 12:00:00", &schedule).unwrap();
+        let after = source_time("2026.11.04 12:00:00", &schedule).unwrap();
+        assert_eq!(before.to_rfc3339(), "2026-10-24T09:00:00+00:00");
+        assert_eq!(after.to_rfc3339(), "2026-11-04T10:00:00+00:00");
+    }
+
+    #[test]
+    fn offset_schedule_rejects_repeated_dst_hour() {
+        let schedule = OffsetSchedule::new(180, &[OffsetTransition {
+            effective_at: "2026-10-25 03:00:00".into(),
+            offset_minutes: 120,
+        }]).unwrap();
+        assert!(source_time("2026.10.25 02:30:00", &schedule).is_err());
+    }
+
+    #[test]
+    fn offset_schedule_rejects_nonexistent_dst_hour() {
+        let schedule = OffsetSchedule::new(120, &[OffsetTransition {
+            effective_at: "2026-03-29 02:00:00".into(),
+            offset_minutes: 180,
+        }]).unwrap();
+        assert!(source_time("2026.03.29 02:30:00", &schedule).is_err());
+    }
+
+    #[test]
+    fn offset_schedule_requires_ordered_transitions() {
+        let transitions = [
+            OffsetTransition { effective_at:"2026-10-25 03:00:00".into(), offset_minutes:120 },
+            OffsetTransition { effective_at:"2026-03-29 02:00:00".into(), offset_minutes:180 },
+        ];
+        assert!(OffsetSchedule::new(180, &transitions).is_err());
+    }
+}
