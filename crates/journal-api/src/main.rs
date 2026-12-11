@@ -18,6 +18,7 @@ mod attachments;
 mod auth;
 mod broker_registry;
 mod calculations;
+mod csv_import;
 mod dashboard;
 mod excursions;
 mod http;
@@ -223,6 +224,10 @@ fn build_router(state: AppState, origins: Vec<HeaderValue>) -> Router {
         .route(
             "/api/v1/journal/analytics/saved-views/{id}",
             axum::routing::delete(saved_views::delete),
+        )
+        .route(
+            "/api/v1/journal/import/preview",
+            axum::routing::post(csv_import::preview),
         )
         .route(
             "/api/v1/journal/import",
