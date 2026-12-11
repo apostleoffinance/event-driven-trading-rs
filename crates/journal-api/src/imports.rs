@@ -185,6 +185,184 @@ pub async fn import_trades(
     (StatusCode::CREATED,Json(serde_json::json!({"data":{"batch_id":batch_id,"source_system":source_system,"source_count":imported+skipped,"imported_count":imported,"skipped_count":skipped,"failed_count":0,"status":"completed"}}))).into_response()
 }
 
+
+
+#[derive(Debug, Deserialize)]
+pub struct ReconcileExecutionPositionRequest {
+    pub journal_account_id: String,
+    pub source_system: String,
+    pub source_position_id: String,
+    /// Absolute tolerance in the Journal account currency / source units.
+    /// Defaults to 1e-8 and is capped at 0.01 to prevent hiding material drift.
+    pub tolerance: Option<Decimal>,
+}
+
+fn source_decimal(payload: &serde_json::Value, field: &str) -> Option<Decimal> {
+    let value = payload.get(field)?;
+    if value.is_null() { return None; }
+    value.as_str()
+        .map(str::to_owned)
+        .or_else(|| value.as_number().map(ToString::to_string))
+        .and_then(|raw| raw.parse::<Decimal>().ok())
+}
+
+fn decimal_text(value: Option<Decimal>) -> serde_json::Value {
+    value.map(|v| serde_json::Value::String(v.to_string()))
+        .unwrap_or(serde_json::Value::Null)
+}
+
+/// Compare an immutable imported source-trade snapshot with the reconstructed
+/// Journal trade. Findings are appended to the Journal event ledger; neither
+/// source facts nor reconstructed accounting values are modified.
+pub async fn reconcile_execution_position(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ReconcileExecutionPositionRequest>,
+) -> Response {
+    let claims = match state.auth.authenticate(&headers) {
+        Ok(c) => c,
+        Err(e) => return e.into_response(),
+    };
+    let source_system = input.source_system.trim();
+    let source_position_id = input.source_position_id.trim();
+    if input.journal_account_id.trim().is_empty()
+        || source_system.is_empty() || source_system.len() > 100
+        || source_position_id.is_empty() || source_position_id.len() > 200
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":{"code":"invalid_reconciliation_request","message":"journal_account_id, source_system and source_position_id are required"}
+        }))).into_response();
+    }
+    let tolerance = input.tolerance.unwrap_or(Decimal::new(1, 8));
+    if tolerance < Decimal::ZERO || tolerance > Decimal::new(1, 2) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":{"code":"invalid_reconciliation_tolerance","message":"tolerance must be between 0 and 0.01"}
+        }))).into_response();
+    }
+
+    let mut tx = match state.store.pool().begin().await {
+        Ok(tx) => tx,
+        Err(_) => return internal(),
+    };
+    let reconstructed = sqlx::query(
+        r#"SELECT id, quantity, entry_price, exit_price, gross_pnl, commission,
+                  swap, other_fees, net_pnl, pnl_currency
+           FROM journal_trades
+           WHERE owner_id=$1 AND journal_account_id=$2
+             AND source_system=$3 AND source_trade_id=$4
+           FOR SHARE"#
+    )
+    .bind(&claims.sub).bind(&input.journal_account_id)
+    .bind(source_system).bind(source_position_id)
+    .fetch_optional(&mut *tx).await;
+    let reconstructed = match reconstructed {
+        Ok(Some(row)) => row,
+        Ok(None) => return (StatusCode::NOT_FOUND, Json(serde_json::json!({
+            "error":{"code":"reconstructed_trade_not_found","message":"Reconstruct this source position before reconciling it"}
+        }))).into_response(),
+        Err(_) => return internal(),
+    };
+    let trade_id: String = match reconstructed.try_get("id") {
+        Ok(value) => value,
+        Err(_) => return internal(),
+    };
+
+    let source_snapshot = sqlx::query_scalar::<_, serde_json::Value>(
+        r#"SELECT source_payload
+           FROM journal_trade_source_records
+           WHERE owner_id=$1 AND journal_account_id=$2 AND source_system=$3
+             AND source_position_id=$4 AND trade_id IS DISTINCT FROM $5
+           ORDER BY imported_at DESC
+           LIMIT 1"#
+    )
+    .bind(&claims.sub).bind(&input.journal_account_id)
+    .bind(source_system).bind(source_position_id).bind(&trade_id)
+    .fetch_optional(&mut *tx).await;
+    let source_snapshot = match source_snapshot {
+        Ok(Some(value)) => value,
+        Ok(None) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":{"code":"source_snapshot_not_found","message":"No separately imported source-trade snapshot exists for this position; reconciliation cannot be inferred"}
+        }))).into_response(),
+        Err(_) => return internal(),
+    };
+
+    let source_fields = [
+        "quantity", "entry_price", "exit_price", "gross_pnl",
+        "commission", "swap", "other_fees", "net_pnl"
+    ];
+    let mut field_results = serde_json::Map::new();
+    let mut compared = 0usize;
+    let mut discrepancies = Vec::new();
+    for field in source_fields {
+        let source_value = source_decimal(&source_snapshot, field);
+        let reconstructed_value = reconstructed.try_get::<Option<Decimal>, _>(field).ok().flatten();
+        let (matches, difference) = match (source_value, reconstructed_value) {
+            (Some(source), Some(actual)) => {
+                compared += 1;
+                let delta = actual - source;
+                let matches = delta.abs() <= tolerance;
+                if !matches {
+                    discrepancies.push(field);
+                }
+                (Some(matches), Some(delta))
+            }
+            (None, None) => (None, None),
+            _ => {
+                discrepancies.push(field);
+                (Some(false), None)
+            }
+        };
+        field_results.insert(field.to_owned(), serde_json::json!({
+            "source": decimal_text(source_value),
+            "reconstructed": decimal_text(reconstructed_value),
+            "difference": decimal_text(difference),
+            "matches": matches,
+            "comparable": source_value.is_some() && reconstructed_value.is_some()
+        }));
+    }
+    if compared == 0 {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":{"code":"no_comparable_source_totals","message":"The source snapshot contains no comparable numeric totals"}
+        }))).into_response();
+    }
+
+    let status = if discrepancies.is_empty() { "matched" } else { "discrepancy" };
+    let event_payload = serde_json::json!({
+        "source_system": source_system,
+        "source_position_id": source_position_id,
+        "source_trade_snapshot": source_snapshot,
+        "reconstructed_trade_id": trade_id,
+        "pnl_currency": reconstructed.try_get::<String, _>("pnl_currency").unwrap_or_default(),
+        "tolerance": tolerance.to_string(),
+        "status": status,
+        "compared_fields": compared,
+        "discrepant_fields": discrepancies,
+        "fields": field_results,
+        "policy": "report_only_no_source_or_reconstructed_values_mutated"
+    });
+    if sqlx::query(
+        "INSERT INTO journal_trade_events(trade_id,owner_id,event_type,actor_id,event_payload) VALUES($1,$2,'execution_reconciliation',$2,$3)"
+    )
+    .bind(&trade_id).bind(&claims.sub).bind(&event_payload)
+    .execute(&mut *tx).await.is_err() {
+        return internal();
+    }
+    if tx.commit().await.is_err() { return internal(); }
+    (StatusCode::OK, Json(serde_json::json!({
+        "data":{
+            "trade_id":trade_id,
+            "status":status,
+            "compared_fields":compared,
+            "discrepant_fields":discrepancies,
+            "tolerance":tolerance.to_string(),
+            "fields":field_results,
+            "source_mutated":false,
+            "reconstructed_trade_mutated":false
+        }
+    }))).into_response()
+}
+
+
 fn internal() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":{"code":"internal_error","message":"Journal import failed"}}))).into_response()
 }
