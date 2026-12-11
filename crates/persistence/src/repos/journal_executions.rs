@@ -200,6 +200,14 @@ pub async fn reconstruct_and_persist(
     }
 
     let mut tx = pool.begin().await?;
+    let lock_key = format!(
+        "journal-execution-position:{owner_id}:{journal_account_id}:{source_system}:{source_position_id}"
+    );
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(lock_key)
+        .execute(&mut *tx)
+        .await?;
+
     let rows = sqlx::query_as::<_, ExecutionRow>(
         r#"SELECT id, owner_id, journal_account_id, trade_id, source_system,
                   source_execution_id, source_position_id, source_deal_id, raw_symbol,

@@ -232,6 +232,28 @@ pub async fn import_executions(
         return internal();
     }
 
+    // Serialize imports and reconstruction for each source position. Sort
+    // lock acquisition to avoid deadlocks when one file contains many positions.
+    let mut position_ids = input.executions.iter()
+        .filter_map(|execution| execution.source_position_id.clone())
+        .collect::<Vec<_>>();
+    position_ids.sort();
+    position_ids.dedup();
+    for position_id in &position_ids {
+        let lock_key = format!(
+            "journal-execution-position:{}:{}:{}:{}",
+            claims.sub, input.journal_account_id, source_system, position_id
+        );
+        if sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(lock_key)
+            .execute(&mut *tx)
+            .await
+            .is_err()
+        {
+            return internal();
+        }
+    }
+
     let mut imported = 0i64;
     let mut skipped = 0i64;
     for write in input.executions {
@@ -240,6 +262,46 @@ pub async fn import_executions(
             return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
                 "error":{"code":"source_execution_id_required","message":"Every execution requires a source_execution_id"}
             }))).into_response();
+        }
+        if let Some(position_id) = write.source_position_id.as_deref() {
+            let linked_trade_id = sqlx::query_scalar::<_, String>(
+                "SELECT id FROM journal_trades WHERE owner_id=$1 AND journal_account_id=$2 AND source_system=$3 AND source_trade_id=$4",
+            )
+            .bind(&claims.sub)
+            .bind(&input.journal_account_id)
+            .bind(source_system)
+            .bind(position_id)
+            .fetch_optional(&mut *tx)
+            .await;
+            let linked_trade_id = match linked_trade_id {
+                Ok(value) => value,
+                Err(_) => return internal(),
+            };
+            if let Some(linked_trade_id) = linked_trade_id {
+                let existing = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+                    "SELECT trade_id, source_position_id FROM journal_trade_executions WHERE owner_id=$1 AND journal_account_id=$2 AND source_system=$3 AND source_execution_id=$4",
+                )
+                .bind(&claims.sub)
+                .bind(&input.journal_account_id)
+                .bind(source_system)
+                .bind(&external_id)
+                .fetch_optional(&mut *tx)
+                .await;
+                match existing {
+                    Ok(Some((Some(existing_trade_id), Some(existing_position_id))))
+                        if existing_trade_id == linked_trade_id && existing_position_id == position_id =>
+                    {
+                        skipped += 1;
+                        continue;
+                    }
+                    Ok(_) => {
+                        return (StatusCode::CONFLICT, Json(serde_json::json!({
+                            "error":{"code":"position_already_reconstructed","message":"New executions cannot be appended to a position after it has been reconstructed"}
+                        }))).into_response();
+                    }
+                    Err(_) => return internal(),
+                }
+            }
         }
         let execution = domain::JournalTradeExecution {
             id: uuid::Uuid::new_v4().to_string(),
