@@ -396,7 +396,7 @@ pub async fn confirm(
     if sqlx::query("INSERT INTO journal_import_batches(id,owner_id,journal_account_id,source_system,status,source_record_count,metadata) VALUES($1,$2,$3,$4,'running',$5,$6)")
         .bind(&batch_id).bind(&claims.sub).bind(&journal_account_id).bind(&source_system)
         .bind((preview.trades.len()+preview.executions.len()) as i64)
-        .bind(sqlx::types::Json(json!({"preview_id":input.preview_id,"source_file_sha256":preview.source_file_sha256,"report_profile":preview.report_profile})))
+        .bind(sqlx::types::Json(json!({"preview_id":input.preview_id,"source_file_sha256":preview.source_file_sha256,"source_file_name":preview.source_file_name,"report_profile":preview.report_profile,"source_account":preview.account,"source_report_totals":preview.totals})))
         .execute(&mut *tx).await.is_err() {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "batch_create_failed", "Could not create the import batch.");
     }
@@ -413,6 +413,9 @@ pub async fn confirm(
             Ok(value) => value,
             Err(message) => return error(StatusCode::UNPROCESSABLE_ENTITY, "timestamp_invalid", &message),
         };
+        if closed_at.as_ref().is_some_and(|closed| closed < &opened_at) {
+            return error(StatusCode::UNPROCESSABLE_ENTITY, "invalid_trade_lifecycle", "A converted close timestamp is earlier than its open timestamp. Verify the broker offset schedule.");
+        }
         let fee_completeness = json!({
             "commission_known":trade.commission.is_some(),
             "swap_known":trade.swap.is_some(),
