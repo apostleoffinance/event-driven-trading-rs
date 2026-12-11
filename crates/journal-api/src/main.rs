@@ -64,7 +64,6 @@ fn build_router(state: AppState, origins: Vec<HeaderValue>) -> Router {
             header::ACCEPT,
             axum::http::HeaderName::from_static("x-organization-id"),
             axum::http::HeaderName::from_static("x-workspace-id"),
-            axum::http::HeaderName::from_static("x-file-name"),
         ]);
 
     Router::new()
