@@ -25,6 +25,7 @@ const PREVIEW_TTL_MINUTES: i64 = 30;
 #[derive(Debug, Deserialize)]
 pub struct PreviewQuery {
     pub journal_account_id: String,
+    pub file_name: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -182,10 +183,9 @@ pub async fn preview(
     {
         return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_content_type", "Upload an XLSX workbook.");
     }
-    let filename = headers.get("x-file-name")
-        .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| !value.is_empty() && value.len() <= 180)
+    let filename = query.file_name.as_deref()
+        .map(|value| value.rsplit(|character| character == '/' || character == '\\').next().unwrap_or(value).trim())
+        .filter(|value| !value.is_empty() && value.len() <= 180 && !value.chars().any(char::is_control))
         .unwrap_or("mt5-trade-history.xlsx");
     if !filename.to_ascii_lowercase().ends_with(".xlsx") {
         return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "xlsx_required", "This endpoint accepts MT5 XLSX reports only.");
