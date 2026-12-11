@@ -160,14 +160,13 @@ pub async fn link_position(
              AND e.source_position_id=$4 AND e.trade_id IS NULL
              AND EXISTS (
                SELECT 1 FROM journal_trades t
-               WHERE t.owner_id=$1 AND t.journal_account_id=$2 AND t.id=$6
+               WHERE t.owner_id=$1 AND t.journal_account_id=$2 AND t.id=$5
              )"#,
     )
     .bind(owner_id)
     .bind(journal_account_id)
     .bind(source_system)
     .bind(source_position_id)
-    .bind(trade_id)
     .bind(trade_id)
     .execute(pool)
     .await?;
