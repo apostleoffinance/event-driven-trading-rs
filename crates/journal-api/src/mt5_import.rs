@@ -358,6 +358,10 @@ pub async fn confirm(
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "preview_corrupt", "The staged preview could not be decoded."),
     };
 
+    if preview.issues.iter().any(|issue| issue.severity == Severity::Error) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "report_validation_failed", "The MT5 report contains blocking validation errors and cannot be imported.");
+    }
+
     let mut required_acknowledgements = preview.issues.iter()
         .filter(|issue| issue.severity == Severity::Warning && issue.code != "server_timezone_unconfirmed")
         .map(|issue| issue.code.clone()).collect::<Vec<_>>();
