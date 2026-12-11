@@ -8,7 +8,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{money::{require_non_negative, require_positive}, DomainError, DomainResult};
+use crate::{money::require_positive, DomainError, DomainResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -70,9 +70,6 @@ impl JournalTradeExecution {
         }
         require_positive(self.quantity, "execution quantity")?;
         require_positive(self.price, "execution price")?;
-        require_non_negative(self.commission.abs(), "execution commission magnitude")?;
-        require_non_negative(self.swap.abs(), "execution swap magnitude")?;
-        require_non_negative(self.other_fees.abs(), "execution fee magnitude")?;
         if !self.source_metadata.is_object() {
             return Err(DomainError::Validation("source_metadata must be a JSON object".into()));
         }
@@ -113,7 +110,6 @@ pub enum ReconstructedTradeStatus {
 #[derive(Debug, Clone)]
 struct OpenLot {
     quantity: Decimal,
-    price: Decimal,
 }
 
 /// Reconstruct a single position from its execution set. Inputs are sorted by
@@ -156,7 +152,7 @@ pub fn reconstruct_journal_trade(
             || execution.journal_account_id != first.journal_account_id
             || execution.source_system != first.source_system
             || execution.source_position_id != position_id
-            || execution.raw_symbol.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or("UNKNOWN") != symbol
+            || execution.raw_symbol.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or("UNKNOWN") != symbol.as_str()
         {
             return Err(DomainError::Validation(
                 "all executions must belong to the same owner, account, source, position and symbol".into(),
@@ -175,7 +171,7 @@ pub fn reconstruct_journal_trade(
                 direction = Some(execution.side);
                 opened_quantity += execution.quantity;
                 entry_notional += execution.quantity * execution.price;
-                lots.push(OpenLot { quantity: execution.quantity, price: execution.price });
+                lots.push(OpenLot { quantity: execution.quantity });
             }
             JournalExecutionType::Exit => {
                 let open_quantity: Decimal = lots.iter().map(|lot| lot.quantity).sum();
