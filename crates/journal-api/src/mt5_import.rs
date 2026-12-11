@@ -254,6 +254,11 @@ pub async fn preview(
         });
     }
 
+    // Opportunistic cleanup: keep completed audit records, but do not retain stale
+    // unconfirmed payloads indefinitely.
+    let _ = sqlx::query("DELETE FROM journal_import_previews WHERE status <> 'confirmed' AND expires_at < NOW() - INTERVAL '1 day'")
+        .execute(state.store.pool()).await;
+
     let preview_id = uuid::Uuid::new_v4().to_string();
     let payload = match serde_json::to_value(&preview) {
         Ok(value) => value,
@@ -538,4 +543,49 @@ pub async fn confirm(
             "source_file_sha256":preview.source_file_sha256
         }
     }))).into_response()
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offset_schedule_applies_historical_transition() {
+        let schedule = OffsetSchedule::new(180, &[OffsetTransition {
+            effective_at: "2026-10-25 03:00:00".into(),
+            offset_minutes: 120,
+        }]).unwrap();
+        let before = source_time("2026.10.24 12:00:00", &schedule).unwrap();
+        let after = source_time("2026.11.04 12:00:00", &schedule).unwrap();
+        assert_eq!(before.to_rfc3339(), "2026-10-24T09:00:00+00:00");
+        assert_eq!(after.to_rfc3339(), "2026-11-04T10:00:00+00:00");
+    }
+
+    #[test]
+    fn offset_schedule_rejects_repeated_dst_hour() {
+        let schedule = OffsetSchedule::new(180, &[OffsetTransition {
+            effective_at: "2026-10-25 03:00:00".into(),
+            offset_minutes: 120,
+        }]).unwrap();
+        assert!(source_time("2026.10.25 02:30:00", &schedule).is_err());
+    }
+
+    #[test]
+    fn offset_schedule_rejects_nonexistent_dst_hour() {
+        let schedule = OffsetSchedule::new(120, &[OffsetTransition {
+            effective_at: "2026-03-29 02:00:00".into(),
+            offset_minutes: 180,
+        }]).unwrap();
+        assert!(source_time("2026.03.29 02:30:00", &schedule).is_err());
+    }
+
+    #[test]
+    fn offset_schedule_requires_ordered_transitions() {
+        let transitions = [
+            OffsetTransition { effective_at:"2026-10-25 03:00:00".into(), offset_minutes:120 },
+            OffsetTransition { effective_at:"2026-03-29 02:00:00".into(), offset_minutes:180 },
+        ];
+        assert!(OffsetSchedule::new(180, &transitions).is_err());
+    }
 }
