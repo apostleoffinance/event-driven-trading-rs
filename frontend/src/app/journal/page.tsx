@@ -22,6 +22,7 @@ export default function JournalPage(){
  const [selectedAccount,setSelectedAccount]=useState(""),[importOpen,setImportOpen]=useState(false),[detailTradeId,setDetailTradeId]=useState<string|null>(null);
  const [importAccount,setImportAccount]=useState(""),[sourceSystem,setSourceSystem]=useState("TraderOS"),[importMsg,setImportMsg]=useState(""),[importErr,setImportErr]=useState("");
  const [importResult,setImportResult]=useState<{imported:number;skipped:number;failed:number;batch:string;account:string}|null>(null);
+ const [csvPreview,setCsvPreview]=useState<{fileName:string;accountId:string;sourceSystem:string;trades:Omit<JournalTrade,"id">[]}|null>(null);
  const { mode: performanceMode } = usePerformanceDisplay();
  const [psychTradeId,setPsychTradeId]=useState<string|null>(null),[psychDraft,setPsychDraft]=useState<JournalPsychology>({});
  const [attachmentTradeId,setAttachmentTradeId]=useState<string|null>(null),[attachmentType,setAttachmentType]=useState<"before"|"after">("before"),[attachmentUrls,setAttachmentUrls]=useState<Record<string,string>>({});
