@@ -38,7 +38,7 @@ All windows use same-day `HH:MM` intervals with open earlier than close. The API
 - `PUT /api/v1/journal/analytics/session-preferences` validates and saves the reporting timezone and the three configurable market windows.
 - `GET /api/v1/journal/analytics/summary` uses manual overrides when present and otherwise derives the session from the UTC entry instant.
 - Journal trade list/detail responses include `session` (effective classification) and `session_override` (stored manual/source override).
-- Hourly performance is available as `by_hour_local` in the configured reporting timezone; the legacy `by_hour_utc` series remains for compatibility.\n- Journal trade list/detail responses include `session` (effective classification) and `session_override` (the stored manual/source override).\n- Hourly performance is available as `by_hour_local` in the configured reporting timezone; the legacy `by_hour_utc` series remains for compatibility.
+- Entry-hour performance is available as `by_hour_local` in the configured reporting timezone; the legacy `by_hour_utc` close-hour series remains for compatibility.\n- Journal trade list/detail responses include `session` (effective classification) and `session_override` (the stored manual/source override).\n- Hourly performance is available as `by_hour_local` in the configured reporting timezone; the legacy `by_hour_utc` series remains for compatibility.
 
 ## Verification
 
