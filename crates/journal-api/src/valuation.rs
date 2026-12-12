@@ -93,10 +93,14 @@ pub struct OpenPosition {
 #[derive(Debug, Clone, Serialize)]
 pub struct PositionValuation {
     pub position_id: String,
+    pub account_id: String,
     pub symbol: String,
     pub status: String,
     pub reason: Option<String>,
     pub spec_version: Option<i32>,
+    pub asset_class: Option<String>,
+    pub quantity_unit: Option<String>,
+    pub base_currency: Option<String>,
     pub mark_source: Option<String>,
     pub marked_at: Option<DateTime<Utc>>,
     pub fx_source: Option<String>,
@@ -131,16 +135,22 @@ pub fn evaluate_position(
 ) -> PositionValuation {
     let currency = reporting_currency.to_ascii_uppercase();
     let mut result = PositionValuation {
-        position_id: position.id.clone(), symbol: position.symbol.clone(),
-        status: "unvalued".into(), reason: None, spec_version: None,
-        mark_source: None, marked_at: None, fx_source: None, fx_rate_at: None, quote_currency: None,
+        position_id: position.id.clone(), account_id: position.account_id.clone(), symbol: position.symbol.clone(),
+        status: "unvalued".into(), reason: None, spec_version: None, asset_class: None,
+        quantity_unit: None, base_currency: None, mark_source: None, marked_at: None, fx_source: None, fx_rate_at: None, quote_currency: None,
         signed_exposure: None, gross_exposure: None,
         reporting_currency: currency.clone(),
         reporting_signed_exposure: None, reporting_gross_exposure: None,
     };
     let Some(spec) = spec else { result.reason = Some("instrument_spec_missing".into()); return result; };
     result.spec_version = Some(spec.version);
+    result.asset_class = Some(spec.asset_class.clone());
+    result.quantity_unit = Some(spec.quantity_unit.clone());
+    result.base_currency = spec.base_currency.clone();
     result.quote_currency = Some(spec.quote_currency.clone());
+    if !spec.symbol.eq_ignore_ascii_case(&position.symbol) {
+        result.reason = Some("instrument_spec_symbol_mismatch".into()); return result;
+    }
     if spec.multiplier <= Decimal::ZERO || position.quantity <= Decimal::ZERO {
         result.reason = Some("invalid_quantity_or_multiplier".into()); return result;
     }
