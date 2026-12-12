@@ -29,6 +29,7 @@ struct TradeFact {
     direction: String,
     opened_at: DateTime<Utc>,
     closed_at: DateTime<Utc>,
+    local_hour: String,
     net_pnl: Decimal,
     risk_amount: Option<Decimal>,
     entry_price: Decimal,
@@ -261,6 +262,7 @@ pub async fn summary(
     let facts = sqlx::query_as::<_, TradeFact>(
         r#"
         SELECT t.id, t.symbol, t.direction, t.opened_at, t.closed_at,
+          TO_CHAR(t.closed_at AT TIME ZONE COALESCE(pref.display_timezone, 'Africa/Lagos'), 'HH24:00') AS local_hour,
           COALESCE(t.net_pnl, t.gross_pnl + t.commission + t.swap + t.other_fees) AS net_pnl,
           t.risk_amount, t.entry_price, t.exit_price, t.stop_loss, t.take_profit,
           t.r_multiple,
@@ -323,7 +325,7 @@ pub async fn summary(
             "average_holding_seconds":null,"median_holding_seconds":null,
             "maximum_win_streak":0,"maximum_loss_streak":0,"recovery_factor":null,
             "average_mfe_capture_percent":null,"execution_coverage_count":0,"trade_metrics":[],
-            "equity_curve":[],"by_symbol":[],"by_session":[],"by_setup":[],"by_weekday":[],"by_hour_utc":[],"by_day":[],"by_month":[],
+            "equity_curve":[],"by_symbol":[],"by_session":[],"by_setup":[],"by_weekday":[],"by_hour_utc":[],"by_hour_local":[],"by_day":[],"by_month":[],
             "notice":"No closed trades with realized P&L match the selected filters."
         }}))
         .into_response();
@@ -364,6 +366,8 @@ pub async fn summary(
     let mut weekdays: std::collections::BTreeMap<String, Vec<Decimal>> =
         std::collections::BTreeMap::new();
     let mut hours_utc: std::collections::BTreeMap<String, Vec<Decimal>> =
+        std::collections::BTreeMap::new();
+    let mut hours_local: std::collections::BTreeMap<String, Vec<Decimal>> =
         std::collections::BTreeMap::new();
     let mut days: std::collections::BTreeMap<String, Vec<Decimal>> =
         std::collections::BTreeMap::new();
@@ -413,6 +417,10 @@ pub async fn summary(
             .push(fact.net_pnl);
         hours_utc
             .entry(fact.closed_at.format("%H:00 UTC").to_string())
+            .or_default()
+            .push(fact.net_pnl);
+        hours_local
+            .entry(fact.local_hour.clone())
             .or_default()
             .push(fact.net_pnl);
         days.entry(fact.closed_at.format("%Y-%m-%d").to_string())
@@ -654,7 +662,7 @@ pub async fn summary(
         "average_mfe_capture_percent":average_mfe_capture_percent.map(|v|v.to_string()),
         "execution_coverage_count":mfe_capture_values.len(),
         "trade_metrics":trade_metrics,
-        "equity_curve":equity_curve,"by_symbol":group_stats(symbols),"by_session":group_stats(sessions),"by_setup":group_stats(setups),"by_weekday":group_stats(weekdays),"by_hour_utc":group_stats(hours_utc),"by_day":group_stats(days),"by_month":group_stats(months),
+        "equity_curve":equity_curve,"by_symbol":group_stats(symbols),"by_session":group_stats(sessions),"by_setup":group_stats(setups),"by_weekday":group_stats(weekdays),"by_hour_utc":group_stats(hours_utc),"by_hour_local":group_stats(hours_local),"by_day":group_stats(days),"by_month":group_stats(months),
         "notice":"Descriptive historical analytics; not a prediction or trade recommendation."
     }})).into_response()
 }
