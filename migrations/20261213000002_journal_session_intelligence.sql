@@ -73,7 +73,9 @@ BEGIN
     v_london_open := v_london_local >= v_london_start AND v_london_local < v_london_end;
     v_new_york_open := v_new_york_local >= v_new_york_start AND v_new_york_local < v_new_york_end;
 
-    IF v_london_open AND v_new_york_open THEN
+    IF (v_asia_open AND v_london_open)
+       OR (v_london_open AND v_new_york_open)
+       OR (v_asia_open AND v_new_york_open) THEN
         RETURN 'Overlap';
     ELSIF v_london_open THEN
         RETURN 'London';
@@ -113,4 +115,4 @@ WHERE session IN ('London/New York overlap', 'London', 'New York', 'Asia/Pacific
   );
 
 COMMENT ON FUNCTION journal_classify_session(TIMESTAMPTZ, JSONB) IS
-  'Classifies a UTC entry instant using configurable market-local IANA session windows. London/New York overlap takes precedence; invalid inputs fail closed to Unclassified.';
+  'Classifies a UTC entry instant using configurable market-local IANA session windows. any simultaneous market-session overlap takes precedence; invalid inputs fail closed to Unclassified.';
