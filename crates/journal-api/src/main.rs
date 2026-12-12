@@ -218,6 +218,10 @@ fn build_router(state: AppState, origins: Vec<HeaderValue>) -> Router {
                 .delete(resources::archive_setup),
         )
         .route("/api/v1/journal/analytics/summary", get(analytics::summary))
+        .route(
+            "/api/v1/journal/analytics/session-preferences",
+            get(analytics::get_session_preferences).put(analytics::update_session_preferences),
+        )
         .route("/api/v1/platform-admin/product-analytics", get(platform_analytics::overview))
         .route(
             "/api/v1/journal/analytics/intelligence",

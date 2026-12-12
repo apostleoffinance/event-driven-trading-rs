@@ -5,10 +5,10 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveTime, Utc};
 use domain::{summarize_net_pnl, TradeAnalyticsFact, TradePsychologyFact};
 use rust_decimal::Decimal;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 
 use crate::{auth::ApiAuthError, AppState};
@@ -29,6 +29,7 @@ struct TradeFact {
     direction: String,
     opened_at: DateTime<Utc>,
     closed_at: DateTime<Utc>,
+    entry_hour_local: String,
     net_pnl: Decimal,
     risk_amount: Option<Decimal>,
     entry_price: Decimal,
@@ -36,7 +37,7 @@ struct TradeFact {
     stop_loss: Option<Decimal>,
     take_profit: Option<Decimal>,
     r_multiple: Option<Decimal>,
-    session: Option<String>,
+    session: String,
     setup_name: String,
     mfe_r: Option<Decimal>,
     mae_r: Option<Decimal>,
@@ -62,6 +63,148 @@ struct TradeFact {
 
 fn auth_error(error: ApiAuthError) -> Response {
     error.into_response()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionWindowPreference {
+    pub timezone: String,
+    pub start: String,
+    pub end: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionWindowsPreference {
+    pub asia: SessionWindowPreference,
+    pub london: SessionWindowPreference,
+    pub new_york: SessionWindowPreference,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionPreferencesInput {
+    pub display_timezone: String,
+    pub session_windows: SessionWindowsPreference,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct SessionPreferencesRow {
+    display_timezone: String,
+    session_windows: serde_json::Value,
+}
+
+fn validate_session_window(window: &SessionWindowPreference) -> bool {
+    let start = NaiveTime::parse_from_str(&window.start, "%H:%M");
+    let end = NaiveTime::parse_from_str(&window.end, "%H:%M");
+    !window.timezone.trim().is_empty()
+        && window.timezone.trim() == window.timezone
+        && window.timezone.len() <= 64
+        && start.is_ok()
+        && end.is_ok()
+        && start.ok().zip(end.ok()).is_some_and(|(start, end)| start < end)
+}
+
+pub async fn get_session_preferences(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let claims = match state.auth.authenticate(&headers) {
+        Ok(value) => value,
+        Err(error) => return auth_error(error),
+    };
+    if sqlx::query("INSERT INTO journal_session_preferences(owner_id) VALUES($1) ON CONFLICT(owner_id) DO NOTHING")
+        .bind(&claims.sub)
+        .execute(state.store.pool())
+        .await
+        .is_err()
+    {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+            "error":{"code":"internal_error","message":"Unable to initialize session preferences"}
+        }))).into_response();
+    }
+    match sqlx::query_as::<_, SessionPreferencesRow>(
+        "SELECT display_timezone, session_windows FROM journal_session_preferences WHERE owner_id=$1"
+    )
+    .bind(&claims.sub)
+    .fetch_one(state.store.pool())
+    .await {
+        Ok(row) => Json(serde_json::json!({"data":{
+            "display_timezone":row.display_timezone,
+            "session_windows":row.session_windows
+        }})).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+            "error":{"code":"internal_error","message":"Unable to load session preferences"}
+        }))).into_response(),
+    }
+}
+
+pub async fn update_session_preferences(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<SessionPreferencesInput>,
+) -> Response {
+    let claims = match state.auth.authenticate(&headers) {
+        Ok(value) => value,
+        Err(error) => return auth_error(error),
+    };
+    let windows = [
+        &input.session_windows.asia,
+        &input.session_windows.london,
+        &input.session_windows.new_york,
+    ];
+    if input.display_timezone.trim().is_empty()
+        || input.display_timezone.trim() != input.display_timezone
+        || input.display_timezone.len() > 64
+        || windows.iter().any(|window| !validate_session_window(window))
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":{"code":"invalid_session_preferences","message":"Use valid IANA timezone names and HH:MM session windows where start is earlier than end."}
+        }))).into_response();
+    }
+    let mut zones = vec![input.display_timezone.clone()];
+    zones.extend(
+        windows
+            .iter()
+            .map(|window| window.timezone.clone()),
+    );
+    zones.sort();
+    zones.dedup();
+    let valid_zone_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM pg_timezone_names WHERE name = ANY($1)"
+    )
+    .bind(&zones)
+    .fetch_one(state.store.pool())
+    .await;
+    match valid_zone_count {
+        Ok(count) if count == zones.len() as i64 => {}
+        Ok(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":{"code":"invalid_timezone","message":"One or more timezone identifiers are not recognized by the server's IANA timezone database."}
+        }))).into_response(),
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+            "error":{"code":"internal_error","message":"Unable to validate timezone preferences"}
+        }))).into_response(),
+    }
+    let windows_json = match serde_json::to_value(&input.session_windows) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":{"code":"invalid_session_preferences","message":"Session windows could not be serialized."}
+        }))).into_response(),
+    };
+    let saved = sqlx::query(
+        "INSERT INTO journal_session_preferences(owner_id,display_timezone,session_windows,updated_at) VALUES($1,$2,$3,NOW()) ON CONFLICT(owner_id) DO UPDATE SET display_timezone=EXCLUDED.display_timezone,session_windows=EXCLUDED.session_windows,updated_at=NOW()"
+    )
+    .bind(&claims.sub)
+    .bind(&input.display_timezone)
+    .bind(sqlx::types::Json(windows_json))
+    .execute(state.store.pool())
+    .await;
+    match saved {
+        Ok(_) => Json(serde_json::json!({"data":input})).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+            "error":{"code":"internal_error","message":"Unable to save session preferences"}
+        }))).into_response(),
+    }
 }
 
 /// Legacy Journal imports stored maximum adverse excursion (MAE) as a
@@ -127,15 +270,25 @@ pub async fn summary(
     let facts = sqlx::query_as::<_, TradeFact>(
         r#"
         SELECT t.id, t.symbol, t.direction, t.opened_at, t.closed_at,
+          TO_CHAR(t.opened_at AT TIME ZONE COALESCE(pref.display_timezone, 'Africa/Lagos'), 'HH24:00') AS entry_hour_local,
           COALESCE(t.net_pnl, t.gross_pnl + t.commission + t.swap + t.other_fees) AS net_pnl,
           t.risk_amount, t.entry_price, t.exit_price, t.stop_loss, t.take_profit,
-          t.r_multiple, t.session, COALESCE(s.name, 'Unassigned') AS setup_name,
+          t.r_multiple,
+          CASE NULLIF(BTRIM(t.session), '')
+            WHEN 'London/New York overlap' THEN 'Overlap'
+            WHEN 'London / New York overlap' THEN 'Overlap'
+            WHEN 'Asia/Pacific' THEN 'Asia'
+            WHEN 'Not classified' THEN 'Unclassified'
+            ELSE COALESCE(NULLIF(BTRIM(t.session), ''), journal_classify_session(t.opened_at, COALESCE(pref.session_windows, '{"asia":{"timezone":"Asia/Tokyo","start":"09:00","end":"18:00"},"london":{"timezone":"Europe/London","start":"08:00","end":"17:00"},"new_york":{"timezone":"America/New_York","start":"08:00","end":"17:00"}}'::jsonb)))
+          END AS session,
+          COALESCE(s.name, 'Unassigned') AS setup_name,
           t.mfe_r, t.mae_r, t.mfe_source, t.mae_source, t.mfe_precision, t.mae_precision,
           t.setup_valid, t.rules_followed, t.emotional_trade, t.mistake, t.discipline_score,
           p.emotion_before, p.emotion_during, p.emotion_after, p.confidence, p.fear, p.fomo,
           p.frustration, p.revenge_intensity, p.boredom
         FROM journal_trades t
         LEFT JOIN journal_setups s ON s.owner_id=t.owner_id AND s.id=t.setup_id
+        LEFT JOIN journal_session_preferences pref ON pref.owner_id=t.owner_id
         LEFT JOIN journal_trade_psychology p ON p.owner_id=t.owner_id AND p.trade_id=t.id
         WHERE t.owner_id=$1 AND t.status='closed' AND t.closed_at IS NOT NULL
           AND (t.net_pnl IS NOT NULL OR t.gross_pnl IS NOT NULL)
@@ -180,7 +333,7 @@ pub async fn summary(
             "average_holding_seconds":null,"median_holding_seconds":null,
             "maximum_win_streak":0,"maximum_loss_streak":0,"recovery_factor":null,
             "average_mfe_capture_percent":null,"execution_coverage_count":0,"trade_metrics":[],
-            "equity_curve":[],"by_symbol":[],"by_session":[],"by_setup":[],"by_weekday":[],"by_hour_utc":[],"by_day":[],"by_month":[],
+            "equity_curve":[],"by_symbol":[],"by_session":[],"by_setup":[],"by_weekday":[],"by_hour_utc":[],"by_hour_local":[],"by_day":[],"by_month":[],
             "notice":"No closed trades with realized P&L match the selected filters."
         }}))
         .into_response();
@@ -222,6 +375,8 @@ pub async fn summary(
         std::collections::BTreeMap::new();
     let mut hours_utc: std::collections::BTreeMap<String, Vec<Decimal>> =
         std::collections::BTreeMap::new();
+    let mut hours_local: std::collections::BTreeMap<String, Vec<Decimal>> =
+        std::collections::BTreeMap::new();
     let mut days: std::collections::BTreeMap<String, Vec<Decimal>> =
         std::collections::BTreeMap::new();
     let mut months: std::collections::BTreeMap<String, Vec<Decimal>> =
@@ -257,7 +412,7 @@ pub async fn summary(
             .or_default()
             .push(fact.net_pnl);
         sessions
-            .entry(fact.session.clone().unwrap_or_else(|| "unspecified".into()))
+            .entry(fact.session.clone())
             .or_default()
             .push(fact.net_pnl);
         setups
@@ -272,6 +427,10 @@ pub async fn summary(
             .entry(fact.closed_at.format("%H:00 UTC").to_string())
             .or_default()
             .push(fact.net_pnl);
+        hours_local
+            .entry(fact.entry_hour_local.clone())
+            .or_default()
+            .push(fact.net_pnl);
         days.entry(fact.closed_at.format("%Y-%m-%d").to_string())
             .or_default()
             .push(fact.net_pnl);
@@ -284,7 +443,7 @@ pub async fn summary(
             symbol: fact.symbol.clone(),
             direction: fact.direction.clone(),
             setup: fact.setup_name.clone(),
-            session: fact.session.clone(),
+            session: Some(fact.session.clone()),
             opened_at: fact.opened_at,
             closed_at: fact.closed_at,
             net_pnl: fact.net_pnl,
@@ -357,7 +516,7 @@ pub async fn summary(
         trade_metrics.push(serde_json::json!({
             "trade_id": fact.id.clone(),
             "symbol": fact.symbol.clone(),
-            "session": fact.session.clone().unwrap_or_else(|| "unspecified".into()),
+            "session": fact.session.clone(),
             "setup": fact.setup_name.clone(),
             "setup_valid": fact.setup_valid,
             "rules_followed": fact.rules_followed,
@@ -511,9 +670,37 @@ pub async fn summary(
         "average_mfe_capture_percent":average_mfe_capture_percent.map(|v|v.to_string()),
         "execution_coverage_count":mfe_capture_values.len(),
         "trade_metrics":trade_metrics,
-        "equity_curve":equity_curve,"by_symbol":group_stats(symbols),"by_session":group_stats(sessions),"by_setup":group_stats(setups),"by_weekday":group_stats(weekdays),"by_hour_utc":group_stats(hours_utc),"by_day":group_stats(days),"by_month":group_stats(months),
+        "equity_curve":equity_curve,"by_symbol":group_stats(symbols),"by_session":group_stats(sessions),"by_setup":group_stats(setups),"by_weekday":group_stats(weekdays),"by_hour_utc":group_stats(hours_utc),"by_hour_local":group_stats(hours_local),"by_day":group_stats(days),"by_month":group_stats(months),
         "notice":"Descriptive historical analytics; not a prediction or trade recommendation."
     }})).into_response()
+}
+
+
+#[cfg(test)]
+mod session_preference_validation_tests {
+    use super::{validate_session_window, SessionWindowPreference};
+
+    #[test]
+    fn accepts_valid_market_timezone_and_same_day_window() {
+        let window = SessionWindowPreference {
+            timezone: "Europe/London".into(),
+            start: "08:00".into(),
+            end: "17:00".into(),
+        };
+        assert!(validate_session_window(&window));
+    }
+
+    #[test]
+    fn rejects_invalid_times_empty_timezone_and_overnight_window() {
+        for window in [
+            SessionWindowPreference { timezone: "Europe/London".into(), start: "8am".into(), end: "17:00".into() },
+            SessionWindowPreference { timezone: " ".into(), start: "08:00".into(), end: "17:00".into() },
+            SessionWindowPreference { timezone: "Europe/London".into(), start: "18:00".into(), end: "09:00".into() },
+            SessionWindowPreference { timezone: "Europe/London".into(), start: "08:00".into(), end: "08:00".into() },
+        ] {
+            assert!(!validate_session_window(&window));
+        }
+    }
 }
 
 #[cfg(test)]

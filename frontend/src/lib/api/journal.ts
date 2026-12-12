@@ -1,5 +1,15 @@
 import { apiRequest, requireApiMode } from "@/lib/api/client";
 
+export type JournalSessionWindowPreference = { timezone:string; start:string; end:string };
+export type JournalSessionPreferences = {
+  display_timezone:string;
+  session_windows:{
+    asia:JournalSessionWindowPreference;
+    london:JournalSessionWindowPreference;
+    new_york:JournalSessionWindowPreference;
+  };
+};
+
 export type JournalAnalyticsSavedView = {
   id: string;
   name: string;
@@ -63,7 +73,7 @@ export type JournalTrade = {
   quantity: string; entry_price: string; exit_price?: string | null; stop_loss?: string | null;
   take_profit?: string | null; gross_pnl?: string | null; commission: string; swap: string;
   other_fees: string; net_pnl?: string | null; pnl_currency: string;
-  risk_amount?: string | null; r_multiple?: string | null; session?: string | null; timeframe?: string | null; timezone?: string | null; mfe_r?: string | null; mae_r?: string | null; notes?: string | null; tags?: string[]; setup_valid?: boolean | null; rules_followed?: boolean | null; emotional_trade?: boolean | null; mistake?: boolean | null; mistake_notes?: string | null; discipline_score?: number | null; acknowledged_warnings?: string[];
+  risk_amount?: string | null; r_multiple?: string | null; session?: string | null; session_override?: string | null; timeframe?: string | null; timezone?: string | null; mfe_r?: string | null; mae_r?: string | null; notes?: string | null; tags?: string[]; setup_valid?: boolean | null; rules_followed?: boolean | null; emotional_trade?: boolean | null; mistake?: boolean | null; mistake_notes?: string | null; discipline_score?: number | null; acknowledged_warnings?: string[];
 };
 type DataEnvelope<T> = { data: T };
 export type PaginatedTrades = DataEnvelope<JournalTrade[]> & { pagination: { limit: number; offset: number } };
@@ -137,6 +147,14 @@ export const journalApi = {
   async savePsychology(tradeId: string, input: JournalPsychology) {
     requireApiMode();
     return apiRequest<DataEnvelope<{trade_id:string;saved:boolean}>>(`/api/v1/journal/trades/${encodeURIComponent(tradeId)}/psychology`, { method:"PUT", service:"journal", body:JSON.stringify(input) });
+  },
+  async getSessionPreferences() {
+    requireApiMode();
+    return (await apiRequest<DataEnvelope<JournalSessionPreferences>>("/api/v1/journal/analytics/session-preferences", {service:"journal"})).data;
+  },
+  async updateSessionPreferences(input:JournalSessionPreferences) {
+    requireApiMode();
+    return (await apiRequest<DataEnvelope<JournalSessionPreferences>>("/api/v1/journal/analytics/session-preferences", {method:"PUT",service:"journal",body:JSON.stringify(input)})).data;
   },
   async analyticsSummary(options: { journal_account_id?: string; from?: string; to?: string; symbol?: string; setup_id?: string } = {}) {
     requireApiMode();
@@ -276,6 +294,7 @@ export type JournalAnalytics = {
   by_setup?: Array<{ key: string; trades: number; net_pnl: string; win_rate_percent: string; expectancy: string }>;
   by_weekday?: Array<{ key: string; trades: number; net_pnl: string; win_rate_percent: string; expectancy: string }>;
   by_hour_utc?: Array<{ key: string; trades: number; net_pnl: string; win_rate_percent: string; expectancy: string }>;
+  by_hour_local?: Array<{ key: string; trades: number; net_pnl: string; win_rate_percent: string; expectancy: string }>;
   by_day?: Array<{ key: string; trades: number; net_pnl: string; win_rate_percent: string; expectancy: string }>;
   by_month?: Array<{ key: string; trades: number; net_pnl: string; win_rate_percent: string; expectancy: string }>;
   notice?: string;

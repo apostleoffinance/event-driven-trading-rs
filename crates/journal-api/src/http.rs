@@ -100,6 +100,64 @@ fn owner(state: &AppState, headers: &HeaderMap) -> Result<Claims, ApiAuthError> 
     state.auth.authenticate(headers)
 }
 
+#[derive(Debug, sqlx::FromRow)]
+struct EffectiveSessionRow {
+    id: String,
+    session_override: Option<String>,
+    effective_session: String,
+}
+
+async fn with_effective_sessions(
+    pool: &PgPool,
+    owner_id: &str,
+    trades: Vec<JournalTrade>,
+) -> Result<Vec<serde_json::Value>, sqlx::Error> {
+    if trades.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = trades.iter().map(|trade| trade.id.clone()).collect::<Vec<_>>();
+    let rows = sqlx::query_as::<_, EffectiveSessionRow>(
+        r#"
+        SELECT t.id, NULLIF(BTRIM(t.session), '') AS session_override,
+          CASE NULLIF(BTRIM(t.session), '')
+            WHEN 'London/New York overlap' THEN 'Overlap'
+            WHEN 'London / New York overlap' THEN 'Overlap'
+            WHEN 'Asia/Pacific' THEN 'Asia'
+            WHEN 'Not classified' THEN 'Unclassified'
+            ELSE COALESCE(NULLIF(BTRIM(t.session), ''),
+              journal_classify_session(t.opened_at, COALESCE(pref.session_windows,
+                '{"asia":{"timezone":"Asia/Tokyo","start":"09:00","end":"18:00"},"london":{"timezone":"Europe/London","start":"08:00","end":"17:00"},"new_york":{"timezone":"America/New_York","start":"08:00","end":"17:00"}}'::jsonb)))
+          END AS effective_session
+        FROM journal_trades t
+        LEFT JOIN journal_session_preferences pref ON pref.owner_id=t.owner_id
+        WHERE t.owner_id=$1 AND t.id=ANY($2)
+        "#,
+    )
+    .bind(owner_id)
+    .bind(&ids)
+    .fetch_all(pool)
+    .await?;
+    let sessions = rows
+        .into_iter()
+        .map(|row| (row.id, (row.session_override, row.effective_session)))
+        .collect::<std::collections::HashMap<_, _>>();
+
+    trades
+        .into_iter()
+        .map(|trade| {
+            let (override_value, effective_value) = sessions
+                .get(&trade.id)
+                .cloned()
+                .unwrap_or((None, "Unclassified".to_owned()));
+            let mut value = serde_json::to_value(trade)
+                .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+            value["session_override"] = serde_json::json!(override_value);
+            value["session"] = serde_json::json!(effective_value);
+            Ok(value)
+        })
+        .collect()
+}
+
 pub(crate) fn trade_from(owner_id: String, id: String, input: TradeWrite) -> JournalTrade {
     let derived = crate::calculations::calculate_fx_metrics(
         &input.symbol,
@@ -113,7 +171,6 @@ pub(crate) fn trade_from(owner_id: String, id: String, input: TradeWrite) -> Jou
         input.other_fees,
         &input.pnl_currency.to_uppercase(),
         input.risk_amount,
-        &input.opened_at,
     );
     // Manual entries are derived automatically. Imported/broker facts remain
     // authoritative so historical statements are never silently rewritten.
@@ -138,11 +195,11 @@ pub(crate) fn trade_from(owner_id: String, id: String, input: TradeWrite) -> Jou
     } else {
         derived.r_multiple.or(input.r_multiple)
     };
-    let session = if preserve_source_facts {
-        input.session.or(Some(derived.session))
-    } else {
-        Some(derived.session)
-    };
+    // A non-empty session is an explicit source/manual override. Leave it
+    // empty otherwise so analytics can derive it from opened_at using the
+    // owner's current IANA session windows. This keeps historical auto labels
+    // recalculable when preferences change.
+    let session = input.session.filter(|value| !value.trim().is_empty());
     JournalTrade {
         id,
         owner_id,
@@ -247,7 +304,10 @@ pub async fn list(
         offset: query.offset.unwrap_or(0),
     };
     match state.store.list_journal_trades(&claims.sub, list_query).await {
-        Ok(trades) => Json(serde_json::json!({"data":trades,"pagination":{"limit":query.limit.unwrap_or(100).clamp(1,500),"offset":query.offset.unwrap_or(0).max(0)}})).into_response(),
+        Ok(trades) => match with_effective_sessions(state.store.pool(), &claims.sub, trades).await {
+            Ok(trades) => Json(serde_json::json!({"data":trades,"pagination":{"limit":query.limit.unwrap_or(100).clamp(1,500),"offset":query.offset.unwrap_or(0).max(0)}})).into_response(),
+            Err(_) => internal(),
+        },
         Err(_) => internal(),
     }
 }
@@ -262,7 +322,10 @@ pub async fn get_one(
         Err(e) => return e.into_response(),
     };
     match state.store.get_journal_trade(&claims.sub, &id).await {
-        Ok(trade) => Json(serde_json::json!({"data":trade})).into_response(),
+        Ok(trade) => match with_effective_sessions(state.store.pool(), &claims.sub, vec![trade]).await {
+            Ok(mut trades) => Json(serde_json::json!({"data":trades.pop()})).into_response(),
+            Err(_) => internal(),
+        },
         Err(persistence::PersistenceError::NotFound(_)) => not_found(),
         Err(_) => internal(),
     }
