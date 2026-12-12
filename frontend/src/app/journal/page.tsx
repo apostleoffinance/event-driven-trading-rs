@@ -44,7 +44,7 @@ export default function JournalPage(){
  const addAccount=useMutation({mutationFn:()=>journalApi.createAccount({name:accountName,broker:broker||undefined,account_type:accountType,currency,initial_balance:"0"}),onSuccess:()=>{setAccountForm(false);setAccountName("");void refresh();}});
  const updateAccount=useMutation({mutationFn:({id,input}:{id:string;input:{name:string;broker?:string|null;account_type:string;currency:string;initial_balance:string}})=>journalApi.updateAccount(id,input),onSuccess:()=>void refresh()});
  const archiveAccount=useMutation({mutationFn:journalApi.archiveAccount,onSuccess:()=>void refresh()});
- const saveSetup=useMutation({mutationFn:async()=>{const input={name:setupName.trim(),description:setupDescription.trim()||null,rules_json:{}};if(editingSetupId)await journalApi.updateSetup(editingSetupId,input);else await journalApi.createSetup(input);},onSuccess:()=>{setSetupForm(false);setSetupName("");setSetupDescription("");setEditingSetupId(null);void refresh();}});
+ const saveSetup=useMutation({mutationFn:async()=>{const input={name:setupName.trim(),description:setupDescription.trim()||undefined,rules_json:{}};if(editingSetupId)await journalApi.updateSetup(editingSetupId,input);else await journalApi.createSetup(input);},onSuccess:()=>{setSetupForm(false);setSetupName("");setSetupDescription("");setEditingSetupId(null);void refresh();}});
  const archiveSetup=useMutation({mutationFn:journalApi.archiveSetup,onSuccess:()=>void refresh()});
 
 
