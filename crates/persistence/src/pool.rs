@@ -411,11 +411,12 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             if execution_import_predecessor
                 || jimp_preview_predecessor
                 || timezone_profile_predecessor
+                || iana_timezone_predecessor
                 || applied_versions == current_complete
             {
                 validate_journal_lifecycle_schema(connection).await?;
             }
-            if jimp_preview_predecessor || timezone_profile_predecessor || applied_versions == current_complete {
+            if jimp_preview_predecessor || timezone_profile_predecessor || iana_timezone_predecessor || applied_versions == current_complete {
                 validate_journal_execution_import_schema(connection).await?;
             }
             if timezone_profile_predecessor || iana_timezone_predecessor || applied_versions == current_complete {
