@@ -11,7 +11,7 @@ import { PortfolioBreakdown } from "@/components/portfolio/PortfolioBreakdown";
 import { formatPerformanceValue, usePerformanceDisplay } from "@/features/performance/PerformanceDisplayProvider";
 import { getRepositories } from "@/lib/repositories";
 import type { EquityPoint, PortfolioSnapshot, Position } from "@/types/domain";
-import { journalApi, type JournalTrade } from "@/lib/api/journal";
+import { journalApi, type JournalTrade, type JournalExposureReport } from "@/lib/api/journal";
 
 type JournalPortfolioAccount = {
   account_id: string;
@@ -44,6 +44,7 @@ export default function PortfolioPage() {
   const [brokerError, setBrokerError] = useState<string | null>(null);
   const [journalAccounts, setJournalAccounts] = useState<JournalPortfolioAccount[]>([]);
   const [journalTrades, setJournalTrades] = useState<JournalTrade[]>([]);
+  const [journalExposure, setJournalExposure] = useState<JournalExposureReport | null>(null);
   const [journalError, setJournalError] = useState<string | null>(null);
   const [brokerLoading, setBrokerLoading] = useState(true);
   const [journalLoading, setJournalLoading] = useState(true);
@@ -66,6 +67,8 @@ export default function PortfolioPage() {
       }
       return all;
     };
+
+    journalApi.journalExposure().then(report => { if (active) setJournalExposure(report); }).catch(() => { /* Exposure remains unavailable until the Journal API is upgraded. */ });
 
     Promise.all([journalApi.journalPortfolio(), loadAllJournalTrades()])
       .then(([accounts, trades]) => {
@@ -187,6 +190,13 @@ export default function PortfolioPage() {
         <p className="metric-sub" role="status">Journal accounts use multiple currencies ({currencies.join(", ")}). Their balances are shown separately below and are not combined without an FX conversion source.</p>
       ) : null}
       {brokerError && !useJournalFallback ? <div className="error" role="alert">Trading portfolio unavailable: {brokerError}</div> : null}
+      {journalExposure ? (
+        <section className="panel" style={{marginBottom:12}} aria-live="polite">
+          <h2 className="panel-title">JOURNAL OPEN EXPOSURE</h2>
+          <p className="metric-sub">{journalExposure.valued_positions} valued · {journalExposure.unvalued_positions} unvalued · reporting currency {journalExposure.reporting_currency}</p>
+          {journalExposure.coverage_complete ? <p>Net exposure: {journalExposure.signed_net_exposure} {journalExposure.reporting_currency} · Gross exposure: {journalExposure.gross_exposure} {journalExposure.reporting_currency}</p> : <p className="metric-sub">Complete monetary totals are withheld because at least one position has no verified mark or conversion rate. Journal-only exposure will not be estimated from chart candles.</p>}
+        </section>
+      ) : null}
       <div className="grid grid-kpi" style={{ marginBottom: 12 }}>
         <GradientAccountCard eyebrow="CONNECTED BROKER" title="Broker equity">
           <div className="portfolio-equity-value">{hasBrokerEquity ? formatPerformanceValue(p.totalEquity,currency ?? "USD",performanceMode) : "Unavailable"}</div>
