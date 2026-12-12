@@ -44,6 +44,7 @@ CREATE TRIGGER journal_cash_entries_no_truncate
 CREATE TABLE IF NOT EXISTS journal_instrument_specs (
     id BIGSERIAL PRIMARY KEY,
     symbol TEXT NOT NULL,
+    venue_key TEXT NOT NULL DEFAULT '*' CHECK (length(trim(venue_key)) > 0),
     asset_class TEXT NOT NULL CHECK (asset_class IN ('forex','metal','crypto_spot','crypto_perpetual','index_cfd','other')),
     version INTEGER NOT NULL CHECK (version > 0),
     quantity_unit TEXT NOT NULL,
@@ -52,10 +53,10 @@ CREATE TABLE IF NOT EXISTS journal_instrument_specs (
     valuation_formula TEXT NOT NULL CHECK (valuation_formula IN ('quantity_times_price_times_multiplier')),
     active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE(symbol,version)
+    UNIQUE(symbol,venue_key,version)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_journal_instrument_specs_active
-    ON journal_instrument_specs(symbol) WHERE active=TRUE;
+    ON journal_instrument_specs(symbol,venue_key) WHERE active=TRUE;
 ),
     quote_currency TEXT NOT NULL CHECK (quote_currency ~ '^[A-Z]{3}
     valuation_formula TEXT NOT NULL CHECK (valuation_formula IN ('quantity_times_price_times_multiplier')),
