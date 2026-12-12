@@ -30,11 +30,16 @@ async fn migration_versions_are_unique() {
 
 async fn selected_migrator(pool: &PgPool, predicate: impl Fn(i64) -> bool) {
     let all = Migrator::new(migration_path()).await.unwrap();
-    let selected = all
+    let mut selected = all
         .iter()
         .filter(|migration| predicate(migration.version))
         .cloned()
         .collect::<Vec<_>>();
+    for migration in &mut selected {
+        if matches!(migration.version, 20261211000001 | 20261212000001) {
+            migration.no_tx = true;
+        }
+    }
     Migrator {
         migrations: Cow::Owned(selected),
         ..Migrator::DEFAULT
@@ -172,6 +177,50 @@ async fn complete_journal_first_history_receives_forward_corrections(pool: PgPoo
         expected_forward_versions.as_slice(),
         "journal-first history must receive every currently defined forward migration",
     );
+}
+
+#[sqlx::test]
+async fn complete_execution_import_history_receives_jimp_preview_migration(pool: PgPool) {
+    selected_migrator(&pool, |version| version <= 20261211000001).await;
+
+    let before: Vec<i64> =
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let expected_before = Migrator::new(migration_path())
+        .await
+        .unwrap()
+        .iter()
+        .filter(|migration| migration.version <= 20261211000001)
+        .map(|migration| migration.version)
+        .collect::<Vec<_>>();
+    assert_eq!(before, expected_before);
+
+    migrate(&pool).await.unwrap();
+
+    let preview_table_exists: bool =
+        sqlx::query_scalar("SELECT to_regclass('public.journal_import_previews') IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(preview_table_exists);
+
+    let preview_migration_applied: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM _sqlx_migrations WHERE version=20261212000001 AND success)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(preview_migration_applied);
+
+    let after: Vec<i64> =
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(after.len(), before.len() + 1);
+    assert_eq!(&after[..before.len()], before.as_slice());
 }
 
 #[sqlx::test]
