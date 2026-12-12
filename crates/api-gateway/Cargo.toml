@@ -14,4 +14,5 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 tokio = { workspace = true }
 tracing = { workspace = true }
+persistence = { path = "../persistence" }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
