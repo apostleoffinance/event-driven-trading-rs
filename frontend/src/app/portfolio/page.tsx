@@ -18,9 +18,10 @@ type JournalPortfolioAccount = {
   name: string;
   currency: string;
   initial_balance: string;
-  realized_net_pnl: string;
+  realized_net_pnl: string | null;
   net_cash_movements: string;
-  journal_equity: string;
+  journal_equity: string | null;
+  unconverted_trade_count: number;
   trade_count: number;
   linked_trading_account_id: string | null;
 };
@@ -87,15 +88,16 @@ export default function PortfolioPage() {
   const currencies = useMemo(() => Array.from(new Set(journalAccounts.map((account) => account.currency.toUpperCase()))), [journalAccounts]);
   const singleCurrency = currencies.length === 1;
   const journalInitial = useMemo(() => journalAccounts.reduce((sum, account) => sum + amount(account.initial_balance), 0), [journalAccounts]);
-  const journalRealized = useMemo(() => journalAccounts.reduce((sum, account) => sum + amount(account.realized_net_pnl), 0), [journalAccounts]);
-  const journalEquity = useMemo(() => journalAccounts.reduce((sum, account) => sum + amount(account.journal_equity), 0), [journalAccounts]);
+  const journalCurrencyComplete = journalAccounts.every(account => account.unconverted_trade_count === 0);
+  const journalRealized = useMemo(() => journalCurrencyComplete ? journalAccounts.reduce((sum, account) => sum + amount(account.realized_net_pnl), 0) : null, [journalAccounts, journalCurrencyComplete]);
+  const journalEquity = useMemo(() => journalCurrencyComplete && journalAccounts.every(account => account.journal_equity !== null) ? journalAccounts.reduce((sum, account) => sum + amount(account.journal_equity), 0) : null, [journalAccounts, journalCurrencyComplete]);
 
   const closedTrades = useMemo(() => journalTrades
     .filter((trade) => trade.status.toLowerCase() === "closed" && trade.closed_at && trade.net_pnl !== null && trade.net_pnl !== undefined)
     .sort((a, b) => new Date(a.closed_at!).getTime() - new Date(b.closed_at!).getTime()), [journalTrades]);
 
   const journalCurve = useMemo<EquityPoint[]>(() => {
-    if (!singleCurrency || journalAccounts.length === 0 || journalAccounts.some(account => amount(account.net_cash_movements) !== 0)) return [];
+    if (!singleCurrency || journalAccounts.length === 0 || journalEquity === null || journalAccounts.some(account => amount(account.net_cash_movements) !== 0)) return [];
     let equity = journalInitial;
     let peak = equity;
     let maxDrawdown = 0;
@@ -115,7 +117,7 @@ export default function PortfolioPage() {
       });
     }
     return points;
-  }, [singleCurrency, journalAccounts, journalInitial, closedTrades]);
+  }, [singleCurrency, journalAccounts, journalInitial, journalEquity, closedTrades]);
 
   const journalByInstrument = useMemo(() => {
     const totals = new Map<string, number>();
@@ -164,11 +166,11 @@ export default function PortfolioPage() {
     });
   });
   const hasBrokerEquity = brokerPortfolio !== null;
-  const useJournalFallback = !hasBrokerEquity && journalAccounts.length > 0 && singleCurrency;
+  const useJournalFallback = !hasBrokerEquity && journalAccounts.length > 0 && singleCurrency && journalCurrencyComplete && journalEquity !== null;
   const p = brokerPortfolio ?? emptyPortfolio;
   const currency = singleCurrency ? currencies[0] : undefined;
-  const realizedPnl = useJournalFallback ? journalRealized.toFixed(2) : p.realizedPnl;
-  const cumulativeReturn = useJournalFallback && journalInitial > 0 ? (journalRealized / journalInitial) * 100 : p.cumulativeReturnPct;
+  const realizedPnl = useJournalFallback && journalRealized !== null ? journalRealized.toFixed(2) : p.realizedPnl;
+  const cumulativeReturn = useJournalFallback && journalInitial > 0 && journalRealized !== null ? (journalRealized / journalInitial) * 100 : p.cumulativeReturnPct;
   const drawdown = useJournalFallback && journalCurve.length > 0 ? Math.max(...journalCurve.map((point) => point.drawdownPct)) : p.drawdownPct;
   const equitySeries = useJournalFallback ? journalCurve : p.equitySeries;
   const pnlByStrategy = useJournalFallback ? journalBySetup : p.pnlByStrategy;
@@ -202,7 +204,7 @@ export default function PortfolioPage() {
           <div className="portfolio-equity-value">{hasBrokerEquity ? formatPerformanceValue(p.totalEquity,currency ?? "USD",performanceMode) : "Unavailable"}</div>
           <div className="portfolio-equity-caption">{hasBrokerEquity ? "Broker-reported equity · independent of Journal balances" : "No broker equity snapshot is available"}</div>
         </GradientAccountCard>
-        <Metric label="JOURNAL EQUITY" value={singleCurrency ? formatPerformanceValue(journalEquity.toFixed(2),currency ?? "USD",performanceMode) : "Multiple currencies"} className="portfolio-brand-card" sub={singleCurrency ? "Manual Journal ledger · opening balance + cash movements + realized trade P&L" : "Journal balances remain separate by account currency"} />
+        <Metric label="JOURNAL EQUITY" value={!singleCurrency ? "Multiple currencies" : journalEquity === null ? "Incomplete" : formatPerformanceValue(journalEquity.toFixed(2),currency ?? "USD",performanceMode)} className="portfolio-brand-card" sub={!singleCurrency ? "Journal balances remain separate by account currency" : journalEquity === null ? "At least one closed trade uses a different P&L currency; FX conversion is required before account equity can be reported." : "Manual Journal ledger · opening balance + cash movements + realized trade P&L"} />
         <Metric label="REALIZED P&L" value={realizedPnl === null ? "Unknown" : formatPerformanceValue(realizedPnl,currency ?? "USD",performanceMode,{percentage:journalInitial>0?(journalRealized/journalInitial)*100:null})} signed signValue={realizedPnl === null ? undefined : amount(realizedPnl)} className="portfolio-brand-card portfolio-brand-card--realized" help="The profit or loss from trades that have been closed. It does not include the changing result of open trades." />
         <Metric label="UNREALIZED P&L" value={formatPerformanceValue(useJournalFallback ? "0" : p.unrealizedPnl,currency ?? "USD",performanceMode)} signed signValue={amount(useJournalFallback ? "0" : p.unrealizedPnl)} className="portfolio-brand-card portfolio-brand-card--unrealized" help={useJournalFallback ? "Displayed as $0.00 because broker-valued open-position P&L is not available in Journal-ledger mode; this is a placeholder, not a verified zero P&L." : "The current profit or loss on trades that are still open. This amount can change as market prices move."} />
         <div className="metric panel portfolio-brand-card portfolio-brand-card--return">
