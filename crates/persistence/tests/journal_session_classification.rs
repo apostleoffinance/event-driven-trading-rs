@@ -16,7 +16,9 @@ async fn classify(pool: &PgPool, at: &str) -> Result<String, sqlx::Error> {
 }
 
 #[sqlx::test]
-async fn classifies_market_sessions_with_iana_dst_and_fails_closed(pool: PgPool) -> Result<(), Box<dyn std::error::Error>> {
+async fn classifies_market_sessions_with_iana_dst_and_fails_closed(
+    pool: PgPool,
+) -> Result<(), Box<dyn std::error::Error>> {
     migrate(&pool).await?;
 
     assert_eq!(classify(&pool, "2026-01-12T02:00:00Z").await?, "Asia");
@@ -36,9 +38,11 @@ async fn classifies_market_sessions_with_iana_dst_and_fails_closed(pool: PgPool)
     // After the UK transition, this instant is inside London but before New York opens.
     assert_eq!(classify(&pool, "2026-03-30T11:30:00Z").await?, "London");
 
-    let missing: String = sqlx::query_scalar(
-        "SELECT journal_classify_session(NULL, $1::jsonb)"
-    ).bind(WINDOWS).fetch_one(&pool).await?;
+    let missing: String =
+        sqlx::query_scalar("SELECT journal_classify_session(NULL, $1::jsonb)")
+            .bind(WINDOWS)
+            .fetch_one(&pool)
+            .await?;
     assert_eq!(missing, "Unclassified");
 
     let invalid_zone: String = sqlx::query_scalar(
@@ -48,7 +52,9 @@ async fn classifies_market_sessions_with_iana_dst_and_fails_closed(pool: PgPool)
               "london":{"timezone":"Europe/London","start":"08:00","end":"17:00"},
               "new_york":{"timezone":"America/New_York","start":"08:00","end":"17:00"}}'::jsonb
         )"#
-    ).fetch_one(&pool).await?;
+    )
+    .fetch_one(&pool)
+    .await?;
     assert_eq!(invalid_zone, "Unclassified");
 
     let invalid_window: String = sqlx::query_scalar(
