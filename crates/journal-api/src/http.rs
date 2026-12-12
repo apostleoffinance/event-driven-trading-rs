@@ -118,7 +118,7 @@ async fn with_effective_sessions(
     let ids = trades.iter().map(|trade| trade.id.clone()).collect::<Vec<_>>();
     let rows = sqlx::query_as::<_, EffectiveSessionRow>(
         r#"
-        SELECT t.id, NULLIF(BTRIM(t.session), '') AS session_override,
+        SELECT t.id, journal_normalize_session_override(t.session) AS session_override,
           COALESCE(
             journal_normalize_session_override(t.session),
             journal_classify_session(t.opened_at, COALESCE(pref.session_windows,
