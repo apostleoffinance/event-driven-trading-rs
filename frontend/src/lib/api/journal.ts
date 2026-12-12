@@ -15,6 +15,18 @@ export type JournalAccount = {
 export type JournalSetup = {
   id: string; name: string; description?: string | null; rules_json: Record<string, unknown>; archived?: boolean;
 };
+export type JournalCashEntry = {
+  id:string; entry_type:"deposit"|"withdrawal"|"adjustment"|"reversal"; amount:string;
+  signed_amount:string; currency:string; description?:string|null; idempotency_key:string;
+  reverses_entry_id?:string|null; created_at:string;
+};
+export type JournalExposureReport = {
+  reporting_currency:string; coverage_complete:boolean; valued_positions:number; unvalued_positions:number;
+  signed_net_exposure:string|null; gross_exposure:string|null;
+  positions:Array<{position_id:string;symbol:string;status:"valued"|"unvalued";reason:string|null;spec_version:number|null;
+    mark_source:string|null;marked_at:string|null;quote_currency:string|null;signed_exposure:string|null;gross_exposure:string|null;
+    reporting_currency:string;reporting_signed_exposure:string|null;reporting_gross_exposure:string|null}>;
+};
 export type JournalRiskPolicy = {
   profile_name: string; firm_name: string | null; program_name: string | null;
   account_type: "personal" | "prop" | "challenge" | "funded" | "demo";
