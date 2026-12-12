@@ -195,9 +195,9 @@ export function DashboardWorkspace({
   const selectedExecutionAccount = selectedPortfolioAccount === "all" ? null : executionAccounts.find(account => account.id === selectedPortfolioAccount) ?? null;
   const allocationAccounts = selectedExecutionAccount ? [selectedExecutionAccount] : executionAccounts;
   const allocationTotal = allocationAccounts.reduce((sum,account)=>sum+Math.max(0,finite(account.equity)),0);
-  const journalPortfolioAccounts = journalPortfolioQuery.data ?? [];
+  const journalPortfolioAccounts = (journalPortfolioQuery.data ?? []).filter(account => selectedAccount === "all" || account.account_id === selectedAccount);
   const selectedJournalAccount = selectedExecutionAccount
-    ? journalPortfolioAccounts.find(account => account.linked_trading_account_id === selectedExecutionAccount.id) ?? null
+    ? journalPortfolioAccounts.find(account => selectedAccount !== "all" ? account.account_id === selectedAccount : account.linked_trading_account_id === selectedExecutionAccount.id) ?? null
     : null;
   const journalEquityGroups = journalPortfolioAccounts.reduce((groups, account) => {
     const currency = account.currency.toUpperCase();
