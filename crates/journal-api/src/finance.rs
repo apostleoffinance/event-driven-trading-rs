@@ -109,7 +109,7 @@ pub async fn reverse_cash_entry(State(state):State<AppState>,headers:HeaderMap,P
 
 /// Journal exposure endpoint deliberately fails closed until a trusted mark-price adapter is configured.
 pub async fn exposure(State(state):State<AppState>,headers:HeaderMap)->Response{
-    use crate::valuation::{aggregate,evaluate_position,OpenPosition};
+    use crate::valuation::{aggregate,evaluate_with_providers,NoTrustedFxProvider,NoTrustedMarkProvider,OpenPosition};
     use chrono::Duration;
     let claims=match principal(&state,&headers){Ok(c)=>c,Err(e)=>return e};
     let rows=sqlx::query_as::<_,(String,String,String,String,String,Decimal)>(
@@ -117,12 +117,14 @@ pub async fn exposure(State(state):State<AppState>,headers:HeaderMap)->Response{
     ).bind(&claims.sub).fetch_all(state.store.pool()).await;
     let rows=match rows{Ok(v)=>v,Err(_)=>return internal()};
     let mut values=Vec::new();
+    let marks=NoTrustedMarkProvider;
+    let fx_rates=NoTrustedFxProvider;
     for (id,account_id,symbol,direction,venue_key,quantity) in rows{
         let specrow=sqlx::query_as::<_,(i32,String,String,Decimal,Option<String>,String)>("SELECT version,asset_class,quantity_unit,contract_multiplier,base_currency,quote_currency FROM journal_instrument_specs WHERE symbol=$1 AND venue_key IN ($2,'*') AND active=TRUE ORDER BY (venue_key=$2) DESC LIMIT 1")
             .bind(&symbol).bind(&venue_key).fetch_optional(state.store.pool()).await;
         let spec=match specrow{Ok(Some((version,asset_class,quantity_unit,multiplier,base_currency,quote_currency)))=>Some(crate::valuation::InstrumentSpec{symbol:symbol.clone(),version,asset_class,quantity_unit,multiplier,base_currency,quote_currency}),Ok(None)=>None,Err(_)=>return internal()};
         let pos=OpenPosition{id,account_id,symbol,direction,quantity};
-        values.push(evaluate_position(&pos,spec.as_ref(),None,None,"USD",Utc::now(),Duration::seconds(15)));
+        values.push(evaluate_with_providers(&pos,spec.as_ref(),&marks,&fx_rates,"USD",Utc::now(),Duration::seconds(15)));
     }
     Json(serde_json::json!({"data":aggregate("USD",values)})).into_response()
 }
