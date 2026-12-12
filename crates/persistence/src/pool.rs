@@ -79,6 +79,21 @@ fn is_complete_pre_execution_import_history(
     versions == expected
 }
 
+/// Recognize the exact complete migration prefix after execution-import
+/// foundation (20261211000001) and before JIMP preview staging
+/// (20261212000001). This is a single supported forward-upgrade point.
+fn is_complete_pre_jimp_preview_history(
+    versions: &[i64],
+    current: &BTreeMap<i64, Vec<u8>>,
+) -> bool {
+    let expected = current
+        .keys()
+        .filter(|version| **version <= 20261211000001)
+        .copied()
+        .collect::<Vec<_>>();
+    versions == expected
+}
+
 /// Connect to PostgreSQL using `DATABASE_URL`.
 pub async fn connect(database_url: &str) -> PersistenceResult<PgPool> {
     let pool = PgPoolOptions::new()
@@ -92,15 +107,14 @@ fn migrations_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../migrations")
 }
 
-/// SQLx normally wraps each PostgreSQL migration in a transaction. This
-/// immutable migration already owns its transaction in SQL, so mark it
-/// no-transaction in the in-memory migration descriptor without changing its
-/// SQL bytes or checksum.
-fn configure_journal_execution_import_transaction_mode(
+/// These immutable Journal migrations own their transactions in SQL. Mark
+/// them no-transaction in the in-memory descriptors without changing SQL
+/// bytes or checksums.
+fn configure_journal_import_transaction_modes(
     migrations: &mut [sqlx::migrate::Migration],
 ) {
     for migration in migrations {
-        if migration.version == 20261211000001 {
+        if matches!(migration.version, 20261211000001 | 20261212000001) {
             migration.no_tx = true;
         }
     }
@@ -204,7 +218,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                     .cloned(),
             )
             .collect::<Vec<_>>();
-        configure_journal_execution_import_transaction_mode(&mut ordered);
+        configure_journal_import_transaction_modes(&mut ordered);
         let ordered_migrator = Migrator {
             migrations: Cow::Owned(ordered),
             locking: false,
@@ -267,6 +281,8 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             .collect::<Vec<_>>();
         let execution_import_predecessor =
             is_complete_pre_execution_import_history(&applied_versions, &current);
+        let jimp_preview_predecessor =
+            is_complete_pre_jimp_preview_history(&applied_versions, &current);
         let current_complete = current.keys().copied().collect::<Vec<_>>();
         let recovery_history = is_known_recovery_history(&applied_versions);
         let waitlist_predecessor =
@@ -284,6 +300,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             || applied_versions == waitlist_previous_complete
             || applied_versions == lifecycle_previous_complete
             || execution_import_predecessor
+            || jimp_preview_predecessor
             || applied_versions == current_complete
             || recovery_history;
         if !recognized {
@@ -310,34 +327,51 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || applied_versions == workspace_m1_complete
                 || waitlist_predecessor
                 || lifecycle_predecessor
-                || execution_import_predecessor;
+                || execution_import_predecessor
+                || jimp_preview_predecessor;
             let has_r3 = applied_versions == r3_complete
                 || applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
                 || applied_versions == workspace_m1_complete
                 || waitlist_predecessor
                 || lifecycle_predecessor
-                || execution_import_predecessor;
+                || execution_import_predecessor
+                || jimp_preview_predecessor;
             let has_i1 = applied_versions == i1_complete
                 || applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
                 || applied_versions == workspace_m1_complete
                 || waitlist_predecessor
                 || lifecycle_predecessor
-                || execution_import_predecessor;
+                || execution_import_predecessor
+                || jimp_preview_predecessor;
             let has_i1_hardening = applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
                 || applied_versions == workspace_m1_complete
                 || waitlist_predecessor
                 || lifecycle_predecessor
-                || execution_import_predecessor;
+                || execution_import_predecessor
+                || jimp_preview_predecessor;
             validate_recognized_schema(connection, true, has_e2, has_r3, has_i1, has_i1_hardening)
                 .await?;
-            if lifecycle_predecessor || execution_import_predecessor || applied_versions == current_complete {
+            if lifecycle_predecessor
+                || execution_import_predecessor
+                || jimp_preview_predecessor
+                || applied_versions == current_complete
+            {
                 validate_waitlist_schema(connection).await?;
             }
-            if execution_import_predecessor || applied_versions == current_complete {
+            if execution_import_predecessor
+                || jimp_preview_predecessor
+                || applied_versions == current_complete
+            {
                 validate_journal_lifecycle_schema(connection).await?;
+            }
+            if jimp_preview_predecessor || applied_versions == current_complete {
+                validate_journal_execution_import_schema(connection).await?;
+            }
+            if applied_versions == current_complete {
+                validate_journal_import_preview_schema(connection).await?;
             }
         }
     }
@@ -354,7 +388,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                     .cloned(),
             )
             .collect::<Vec<_>>();
-        configure_journal_execution_import_transaction_mode(&mut ordered);
+        configure_journal_import_transaction_modes(&mut ordered);
         let ordered_migrator = Migrator {
             migrations: Cow::Owned(ordered),
             locking: false,
@@ -577,6 +611,71 @@ async fn validate_journal_lifecycle_schema(connection: &mut PgConnection) -> Per
     if !valid {
         return Err(crate::error::PersistenceError::Other(
             "Journal lifecycle migration history is present but required lifecycle audit schema objects are missing".into(),
+        ));
+    }
+    Ok(())
+}
+
+async fn validate_journal_execution_import_schema(
+    connection: &mut PgConnection,
+) -> PersistenceResult<()> {
+    let valid: bool = sqlx::query_scalar(
+        "SELECT
+            to_regclass('public.journal_trade_executions') IS NOT NULL
+            AND to_regclass('public.uq_journal_execution_source_identity') IS NOT NULL
+            AND to_regclass('public.idx_journal_execution_position_time') IS NOT NULL
+            AND to_regclass('public.idx_journal_execution_unlinked') IS NOT NULL
+            AND EXISTS (
+                SELECT 1 FROM information_schema.columns
+                 WHERE table_schema='public' AND table_name='journal_trade_executions'
+                   AND column_name='journal_account_id' AND is_nullable='NO'
+            )
+            AND EXISTS (
+                SELECT 1 FROM information_schema.columns
+                 WHERE table_schema='public' AND table_name='journal_trade_executions'
+                   AND column_name='source_metadata' AND data_type='jsonb'
+            )
+            AND EXISTS (
+                SELECT 1 FROM information_schema.columns
+                 WHERE table_schema='public' AND table_name='journal_trade_executions'
+                   AND column_name='trade_id' AND is_nullable='YES'
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_constraint
+                 WHERE conrelid='public.journal_trade_executions'::regclass
+                   AND conname='journal_trade_executions_owner_account_fk'
+                   AND contype='f' AND convalidated
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_constraint
+                 WHERE conrelid='public.journal_trade_executions'::regclass
+                   AND conname='journal_trade_executions_owner_trade_fk'
+                   AND contype='f' AND convalidated
+            )",
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    if !valid {
+        return Err(crate::error::PersistenceError::Other(
+            "execution-import migration history is present but required execution columns, indexes, or owner-scoped foreign keys are missing".into(),
+        ));
+    }
+    Ok(())
+}
+
+async fn validate_journal_import_preview_schema(
+    connection: &mut PgConnection,
+) -> PersistenceResult<()> {
+    let valid: bool = sqlx::query_scalar(
+        "SELECT to_regclass('public.journal_import_previews') IS NOT NULL
+            AND to_regclass('public.journal_import_previews_owner_pending_idx') IS NOT NULL
+            AND to_regclass('public.journal_import_previews_account_created_idx') IS NOT NULL",
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    if !valid {
+        return Err(crate::error::PersistenceError::Other(
+            "JIMP preview migration history is present but required preview table or indexes are missing".into(),
         ));
     }
     Ok(())
