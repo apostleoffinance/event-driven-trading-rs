@@ -1085,7 +1085,7 @@ mod migration_history_tests {
     use super::{
         is_complete_pre_waitlist_history, is_complete_pre_lifecycle_history,
         is_complete_pre_execution_import_history, is_complete_pre_timezone_history,
-        is_known_recovery_history, KNOWN_RECOVERY_HISTORY,
+        is_complete_pre_iana_timezone_history, is_known_recovery_history, KNOWN_RECOVERY_HISTORY,
     };
     use std::collections::BTreeMap;
 
@@ -1099,6 +1099,7 @@ mod migration_history_tests {
             20261114000002, 20261115000001, 20261119000001, 20261119000002,
             20261125000001, 20261125000002, 20261127000001, 20261208000001,
             20261209000001, 20261211000001, 20261212000001, 20261212000002,
+            20261212000003,
         ]
         .into_iter()
         .map(|version| (version, Vec::new()))
@@ -1215,6 +1216,20 @@ mod migration_history_tests {
         predecessor.push(20261210000001);
         predecessor.sort_unstable();
         assert!(!is_complete_pre_execution_import_history(&predecessor, &current));
+    }
+
+    #[test]
+    fn accepts_exact_complete_pre_iana_timezone_history() {
+        let current = current_migrations();
+        let predecessor = current
+            .keys()
+            .filter(|version| **version <= 20261212000002)
+            .copied()
+            .collect::<Vec<_>>();
+        assert!(is_complete_pre_iana_timezone_history(&predecessor, &current));
+        let mut partial = predecessor.clone();
+        partial.pop();
+        assert!(!is_complete_pre_iana_timezone_history(&partial, &current));
     }
 
     #[test]
