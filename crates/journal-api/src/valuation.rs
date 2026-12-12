@@ -1,0 +1,212 @@
+//! Fail-closed Journal exposure valuation primitives.
+//! Price marks and FX rates are supplied by trusted server-side adapters only.
+//! Candle history and client-supplied prices are deliberately not accepted.
+
+use chrono::{DateTime, Duration, Utc};
+use rust_decimal::Decimal;
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkStatus { Live, Demo, Stale, Missing, Invalid }
+
+#[derive(Debug, Clone)]
+pub struct MarkObservation {
+    pub price: Option<Decimal>,
+    pub currency: String,
+    pub source: String,
+    pub observed_at: DateTime<Utc>,
+    pub status: MarkStatus,
+}
+
+#[derive(Debug, Clone)]
+pub struct FxObservation {
+    /// Units of reporting currency per one unit of source currency.
+    pub rate: Decimal,
+    pub source: String,
+    pub observed_at: DateTime<Utc>,
+    pub assumed: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct InstrumentSpec {
+    pub symbol: String,
+    pub version: i32,
+    pub asset_class: String,
+    pub quantity_unit: String,
+    pub multiplier: Decimal,
+    pub quote_currency: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct OpenPosition {
+    pub id: String,
+    pub account_id: String,
+    pub symbol: String,
+    pub direction: String,
+    pub quantity: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PositionValuation {
+    pub position_id: String,
+    pub symbol: String,
+    pub status: String,
+    pub reason: Option<String>,
+    pub spec_version: Option<i32>,
+    pub mark_source: Option<String>,
+    pub marked_at: Option<DateTime<Utc>>,
+    pub quote_currency: Option<String>,
+    pub signed_exposure: Option<String>,
+    pub gross_exposure: Option<String>,
+    pub reporting_currency: String,
+    pub reporting_signed_exposure: Option<String>,
+    pub reporting_gross_exposure: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ExposureReport {
+    pub reporting_currency: String,
+    pub coverage_complete: bool,
+    pub valued_positions: usize,
+    pub unvalued_positions: usize,
+    pub signed_net_exposure: Option<String>,
+    pub gross_exposure: Option<String>,
+    pub positions: Vec<PositionValuation>,
+}
+
+pub fn evaluate_position(
+    position: &OpenPosition,
+    spec: Option<&InstrumentSpec>,
+    mark: Option<&MarkObservation>,
+    fx: Option<&FxObservation>,
+    reporting_currency: &str,
+    now: DateTime<Utc>,
+    max_age: Duration,
+) -> PositionValuation {
+    let currency = reporting_currency.to_ascii_uppercase();
+    let mut result = PositionValuation {
+        position_id: position.id.clone(), symbol: position.symbol.clone(),
+        status: "unvalued".into(), reason: None, spec_version: None,
+        mark_source: None, marked_at: None, quote_currency: None,
+        signed_exposure: None, gross_exposure: None,
+        reporting_currency: currency.clone(),
+        reporting_signed_exposure: None, reporting_gross_exposure: None,
+    };
+    let Some(spec) = spec else { result.reason = Some("instrument_spec_missing".into()); return result; };
+    result.spec_version = Some(spec.version);
+    result.quote_currency = Some(spec.quote_currency.clone());
+    if spec.multiplier <= Decimal::ZERO || position.quantity <= Decimal::ZERO {
+        result.reason = Some("invalid_quantity_or_multiplier".into()); return result;
+    }
+    let Some(mark) = mark else { result.reason = Some("trusted_mark_unavailable".into()); return result; };
+    result.mark_source = Some(mark.source.clone());
+    result.marked_at = Some(mark.observed_at);
+    if mark.status != MarkStatus::Live {
+        result.reason = Some(match mark.status { MarkStatus::Demo => "demo_mark_rejected", MarkStatus::Stale => "stale_mark", MarkStatus::Missing => "mark_missing", MarkStatus::Invalid => "invalid_mark", MarkStatus::Live => "invalid_mark" }.into());
+        return result;
+    }
+    if mark.observed_at > now || now - mark.observed_at > max_age {
+        result.reason = Some("stale_or_future_mark".into()); return result;
+    }
+    let Some(price) = mark.price.filter(|p| *p > Decimal::ZERO) else {
+        result.reason = Some("invalid_mark_price".into()); return result;
+    };
+    let direction = match position.direction.to_ascii_lowercase().as_str() {
+        "long" => Decimal::ONE, "short" => -Decimal::ONE,
+        _ => { result.reason = Some("invalid_direction".into()); return result; }
+    };
+    let gross = position.quantity * price * spec.multiplier;
+    let signed = gross * direction;
+    result.signed_exposure = Some(signed.to_string());
+    result.gross_exposure = Some(gross.to_string());
+    if spec.quote_currency.eq_ignore_ascii_case(&currency) {
+        result.reporting_signed_exposure = Some(signed.to_string());
+        result.reporting_gross_exposure = Some(gross.to_string());
+    } else {
+        let Some(fx) = fx else { result.reason = Some("fresh_fx_rate_unavailable".into()); return result; };
+        if fx.assumed || fx.rate <= Decimal::ZERO || fx.observed_at > now || now - fx.observed_at > max_age {
+            result.reason = Some("assumed_stale_or_invalid_fx_rate".into()); return result;
+        }
+        result.reporting_signed_exposure = Some((signed * fx.rate).to_string());
+        result.reporting_gross_exposure = Some((gross * fx.rate).to_string());
+    }
+    result.status = "valued".into();
+    result
+}
+
+pub fn aggregate(reporting_currency: &str, positions: Vec<PositionValuation>) -> ExposureReport {
+    let mut net = Decimal::ZERO;
+    let mut gross = Decimal::ZERO;
+    let mut valued = 0usize;
+    for p in &positions {
+        if p.status == "valued" {
+            if let (Some(n), Some(g)) = (&p.reporting_signed_exposure, &p.reporting_gross_exposure) {
+                if let (Ok(n), Ok(g)) = (n.parse::<Decimal>(), g.parse::<Decimal>()) {
+                    net += n; gross += g; valued += 1;
+                }
+            }
+        }
+    }
+    let unvalued = positions.len().saturating_sub(valued);
+    let complete = unvalued == 0;
+    ExposureReport {
+        reporting_currency: reporting_currency.to_ascii_uppercase(),
+        coverage_complete: complete,
+        valued_positions: valued,
+        unvalued_positions: unvalued,
+        // Partial totals are intentionally null: do not misrepresent them as complete.
+        signed_net_exposure: complete.then(|| net.to_string()),
+        gross_exposure: complete.then(|| gross.to_string()),
+        positions,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn spec(currency: &str, multiplier: &str) -> InstrumentSpec {
+        InstrumentSpec { symbol:"X".into(),version:1,asset_class:"metal".into(),quantity_unit:"lots".into(),multiplier:multiplier.parse().unwrap_or(Decimal::ONE),quote_currency:currency.into() }
+    }
+    fn position(direction: &str) -> OpenPosition {
+        OpenPosition { id:"p1".into(),account_id:"a1".into(),symbol:"XAUUSD".into(),direction:direction.into(),quantity:Decimal::ONE }
+    }
+    fn mark(now: DateTime<Utc>) -> MarkObservation {
+        MarkObservation { price:Some(Decimal::from(2000)),currency:"USD".into(),source:"trusted-test-feed".into(),observed_at:now,status:MarkStatus::Live }
+    }
+    #[test]
+    fn applies_contract_multiplier_and_long_short_sign() {
+        let now=Utc::now(); let s=spec("USD","100"); let m=mark(now);
+        let long=evaluate_position(&position("long"),Some(&s),Some(&m),None,"USD",now,Duration::seconds(30));
+        let short=evaluate_position(&position("short"),Some(&s),Some(&m),None,"USD",now,Duration::seconds(30));
+        assert_eq!(long.reporting_signed_exposure.as_deref(),Some("200000"));
+        assert_eq!(short.reporting_signed_exposure.as_deref(),Some("-200000"));
+        assert_eq!(long.reporting_gross_exposure.as_deref(),Some("200000"));
+    }
+    #[test]
+    fn rejects_demo_and_stale_marks() {
+        let now=Utc::now(); let s=spec("USD","1"); let mut m=mark(now); m.status=MarkStatus::Demo;
+        assert_eq!(evaluate_position(&position("long"),Some(&s),Some(&m),None,"USD",now,Duration::seconds(5)).reason.as_deref(),Some("demo_mark_rejected"));
+        m.status=MarkStatus::Live; m.observed_at=now-Duration::seconds(60);
+        assert_eq!(evaluate_position(&position("long"),Some(&s),Some(&m),None,"USD",now,Duration::seconds(5)).reason.as_deref(),Some("stale_or_future_mark"));
+    }
+    #[test]
+    fn rejects_assumed_fx_and_marks_missing_fx_unvalued() {
+        let now=Utc::now(); let s=spec("EUR","1"); let m=mark(now);
+        let missing=evaluate_position(&position("long"),Some(&s),Some(&m),None,"USD",now,Duration::seconds(30));
+        assert_eq!(missing.reason.as_deref(),Some("fresh_fx_rate_unavailable"));
+        let fx=FxObservation { rate:Decimal::ONE,source:"test".into(),observed_at:now,assumed:true };
+        let assumed=evaluate_position(&position("long"),Some(&s),Some(&m),Some(&fx),"USD",now,Duration::seconds(30));
+        assert_eq!(assumed.reason.as_deref(),Some("assumed_stale_or_invalid_fx_rate"));
+    }
+    #[test]
+    fn partial_coverage_never_emits_portfolio_totals() {
+        let now=Utc::now(); let s=spec("USD","1"); let m=mark(now);
+        let good=evaluate_position(&position("long"),Some(&s),Some(&m),None,"USD",now,Duration::seconds(30));
+        let mut missing=position("short"); missing.id="p2".into();
+        let bad=evaluate_position(&missing,None,Some(&m),None,"USD",now,Duration::seconds(30));
+        let report=aggregate("USD",vec![good,bad]);
+        assert!(!report.coverage_complete);
+        assert_eq!(report.signed_net_exposure,None);
+        assert_eq!(report.gross_exposure,None);
+    }
+}
