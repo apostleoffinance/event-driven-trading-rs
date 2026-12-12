@@ -155,12 +155,12 @@ export default function PortfolioPage() {
       && Boolean(trade.source_trade_id && trade.source_trade_id === position.id)
     );
   });
-  const hasBrokerEquity = brokerPortfolio !== null;
+  const hasBrokerEquity = brokerPortfolio !== null && brokerPortfolio.totalEquity !== null && brokerPortfolio.totalEquity !== undefined && String(brokerPortfolio.totalEquity).trim() !== "" && Number.isFinite(Number(brokerPortfolio.totalEquity));
   const useJournalFallback = !hasBrokerEquity && journalAccounts.length > 0 && singleCurrency && journalCurrencyComplete && journalEquity !== null;
   const p = brokerPortfolio ?? emptyPortfolio;
   const currency = singleCurrency ? currencies[0] : undefined;
   const realizedPnl = useJournalFallback && journalRealized !== null ? journalRealized.toFixed(2) : p.realizedPnl;
-  const cumulativeReturn = useJournalFallback && journalInitial > 0 && journalRealized !== null ? (journalRealized / journalInitial) * 100 : p.cumulativeReturnPct;
+  const cumulativeReturn = useJournalFallback && journalInitial > 0 && journalEquity !== null ? ((journalEquity - journalInitial) / journalInitial) * 100 : p.cumulativeReturnPct;
   const drawdown = useJournalFallback && journalCurve.length > 0 ? Math.max(...journalCurve.map((point) => point.drawdownPct)) : p.drawdownPct;
   const equitySeries = useJournalFallback ? journalCurve : p.equitySeries;
   const pnlByStrategy = useJournalFallback ? journalBySetup : p.pnlByStrategy;
@@ -205,7 +205,7 @@ export default function PortfolioPage() {
       </div>
       <div className="panel portfolio-journal-panel" style={{ marginBottom: 12 }}>
         <div className="panel-title">JOURNAL ACCOUNT PERFORMANCE</div>
-        <p className="metric-sub">Journal account performance is shown separately from broker-reported equity, including linked accounts. Values use initial balance plus recorded closed-trade net P&L; deposits, withdrawals and unrealized P&L are excluded.</p>
+        <p className="metric-sub">Journal account performance is shown separately from broker-reported equity, including linked accounts. Journal equity uses opening balance + append-only net cash movements + realized net trade P&L. Open-position unrealized P&L is excluded until verified marks are available.</p>
         {journalLoading ? <div className="loading">Loading Journal accounts…</div> : journalError ? <div className="error" role="alert">{journalError}</div> : journalAccounts.length === 0 ? <p className="metric-sub">No Journal accounts found.</p> : (
           <div style={{ overflowX: "auto" }}>
             <table className="data-table">
