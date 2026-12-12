@@ -500,6 +500,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || tentrade_seed_predecessor
                 || financial_integrity_predecessor
                 || session_intelligence_predecessor
+                || session_equity_predecessor
                 || applied_versions == current_complete
             {
                 validate_journal_lifecycle_schema(connection).await?;
