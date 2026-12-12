@@ -84,12 +84,12 @@ impl OffsetSchedule {
                 .ok_or(TimezoneError::InvalidTransitionTimestamp)?;
             let next = transition.offset_minutes;
             if next < current {
-                let repeated_start = at - Duration::minutes((current - next) as i64);
+                let repeated_start = at.checked_sub_signed(Duration::minutes((current - next) as i64)).ok_or(TimezoneError::OutOfRange)?;
                 if local >= repeated_start && local < at {
                     return Err(TimezoneError::AmbiguousLocalTime);
                 }
             } else if next > current {
-                let missing_end = at + Duration::minutes((next - current) as i64);
+                let missing_end = at.checked_add_signed(Duration::minutes((next - current) as i64)).ok_or(TimezoneError::OutOfRange)?;
                 if local >= at && local < missing_end {
                     return Err(TimezoneError::NonexistentLocalTime);
                 }
