@@ -405,7 +405,6 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || financial_integrity_predecessor
             || session_intelligence_predecessor
                 || session_equity_predecessor
-            || session_equity_predecessor
             || applied_versions == current_complete
             || recovery_history;
         if !recognized {
@@ -464,7 +463,8 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || iana_timezone_predecessor
                 || tentrade_seed_predecessor
                 || financial_integrity_predecessor
-                || session_intelligence_predecessor;
+                || session_intelligence_predecessor
+                || session_equity_predecessor;
             let has_i1_hardening = applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
                 || applied_versions == workspace_m1_complete
@@ -487,6 +487,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || tentrade_seed_predecessor
                 || financial_integrity_predecessor
                 || session_intelligence_predecessor
+                || session_equity_predecessor
                 || applied_versions == current_complete
             {
                 validate_waitlist_schema(connection).await?;
@@ -507,7 +508,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 validate_journal_execution_import_schema(connection).await?;
             }
             if timezone_profile_predecessor || iana_timezone_predecessor || tentrade_seed_predecessor
-                || financial_integrity_predecessor || session_intelligence_predecessor || applied_versions == current_complete {
+                || financial_integrity_predecessor || session_intelligence_predecessor || session_equity_predecessor || applied_versions == current_complete {
                 validate_journal_import_preview_schema(connection).await?;
             }
             if iana_timezone_predecessor {
