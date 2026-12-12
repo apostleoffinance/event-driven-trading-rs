@@ -217,7 +217,7 @@ export function DashboardWorkspace({
     : selectedExecutionAccount ? selectedJournalAccount?.journal_equity ?? null
     : selectedPortfolioAccount === "all" ? journalEquity : null;
   const equitySource = hasValidBrokerEquity ? "broker-reported equity"
-    : selectedExecutionAccount && selectedJournalAccount ? "Journal ledger equity"
+    : selectedExecutionAccount ? selectedJournalAccount ? "Journal ledger equity" : "Equity unavailable"
     : journalEquity !== null ? "Journal ledger equity" : "Equity unavailable";
   const displayedJournalEquity = selectedJournalAccount
     ? selectedJournalAccount.journal_equity
