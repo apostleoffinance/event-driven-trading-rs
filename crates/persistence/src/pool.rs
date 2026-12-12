@@ -1147,7 +1147,7 @@ mod migration_history_tests {
             20261114000002, 20261115000001, 20261119000001, 20261119000002,
             20261125000001, 20261125000002, 20261127000001, 20261208000001,
             20261209000001, 20261211000001, 20261212000001, 20261212000002,
-            20261212000003, 20261212000004,
+            20261212000003, 20261212000004, 20261213000001,
         ]
         .into_iter()
         .map(|version| (version, Vec::new()))
@@ -1338,6 +1338,17 @@ mod migration_history_tests {
             .collect::<Vec<_>>();
         predecessor.pop();
         assert!(!is_complete_pre_tentrade_seed_history(&predecessor, &current));
+    }
+
+    #[test]
+    fn accepts_exact_complete_pre_financial_integrity_history() {
+        let current = current_migrations();
+        let predecessor = current.keys().filter(|version| **version < 20261213000001)
+            .copied().collect::<Vec<_>>();
+        assert!(is_complete_pre_financial_integrity_history(&predecessor, &current));
+        let mut partial = predecessor.clone();
+        partial.pop();
+        assert!(!is_complete_pre_financial_integrity_history(&partial, &current));
     }
 
     #[test]
