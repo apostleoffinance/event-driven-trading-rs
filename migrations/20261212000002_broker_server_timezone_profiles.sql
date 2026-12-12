@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS journal_account_timezone_profiles (
   catalog_profile_id TEXT REFERENCES broker_server_timezone_profiles(id),
   catalog_profile_version INTEGER,
   evidence_reference TEXT,
-  verified_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  confirmed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY(owner_id, journal_account_id, platform, broker_key, server_key),
