@@ -404,6 +404,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             || tentrade_seed_predecessor
                 || financial_integrity_predecessor
             || session_intelligence_predecessor
+                || session_equity_predecessor
             || session_equity_predecessor
             || applied_versions == current_complete
             || recovery_history;
@@ -437,7 +438,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || iana_timezone_predecessor
                 || tentrade_seed_predecessor
                 || financial_integrity_predecessor
-                || session_intelligence_predecessor;
+                || session_intelligence_predecessor || session_equity_predecessor;
             let has_r3 = applied_versions == r3_complete
                 || applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
@@ -1426,7 +1427,7 @@ mod migration_history_tests {
         assert!(!is_complete_pre_session_intelligence_history(&partial, &current));
 
         let mut unknown = predecessor;
-        unknown.push(20261213000003);
+        unknown.push(20261213000004);
         unknown.sort_unstable();
         assert!(!is_complete_pre_session_intelligence_history(&unknown, &current));
     }
