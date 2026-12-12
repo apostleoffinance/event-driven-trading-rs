@@ -11,15 +11,17 @@ import { PortfolioBreakdown } from "@/components/portfolio/PortfolioBreakdown";
 import { formatPerformanceValue, usePerformanceDisplay } from "@/features/performance/PerformanceDisplayProvider";
 import { getRepositories } from "@/lib/repositories";
 import type { EquityPoint, PortfolioSnapshot, Position } from "@/types/domain";
-import { journalApi, type JournalTrade } from "@/lib/api/journal";
+import { journalApi, type JournalTrade, type JournalExposureReport } from "@/lib/api/journal";
 
 type JournalPortfolioAccount = {
   account_id: string;
   name: string;
   currency: string;
   initial_balance: string;
-  realized_net_pnl: string;
-  journal_equity: string;
+  realized_net_pnl: string | null;
+  net_cash_movements: string;
+  journal_equity: string | null;
+  unconverted_trade_count: number;
   trade_count: number;
   linked_trading_account_id: string | null;
 };
@@ -43,6 +45,7 @@ export default function PortfolioPage() {
   const [brokerError, setBrokerError] = useState<string | null>(null);
   const [journalAccounts, setJournalAccounts] = useState<JournalPortfolioAccount[]>([]);
   const [journalTrades, setJournalTrades] = useState<JournalTrade[]>([]);
+  const [journalExposure, setJournalExposure] = useState<JournalExposureReport | null>(null);
   const [journalError, setJournalError] = useState<string | null>(null);
   const [brokerLoading, setBrokerLoading] = useState(true);
   const [journalLoading, setJournalLoading] = useState(true);
@@ -66,6 +69,8 @@ export default function PortfolioPage() {
       return all;
     };
 
+    journalApi.journalExposure().then(report => { if (active) setJournalExposure(report); }).catch(() => { /* Exposure remains unavailable until the Journal API is upgraded. */ });
+
     Promise.all([journalApi.journalPortfolio(), loadAllJournalTrades()])
       .then(([accounts, trades]) => {
         if (!active) return;
@@ -83,15 +88,16 @@ export default function PortfolioPage() {
   const currencies = useMemo(() => Array.from(new Set(journalAccounts.map((account) => account.currency.toUpperCase()))), [journalAccounts]);
   const singleCurrency = currencies.length === 1;
   const journalInitial = useMemo(() => journalAccounts.reduce((sum, account) => sum + amount(account.initial_balance), 0), [journalAccounts]);
-  const journalRealized = useMemo(() => journalAccounts.reduce((sum, account) => sum + amount(account.realized_net_pnl), 0), [journalAccounts]);
-  const journalEquity = useMemo(() => journalAccounts.reduce((sum, account) => sum + amount(account.journal_equity), 0), [journalAccounts]);
+  const journalCurrencyComplete = journalAccounts.every(account => account.unconverted_trade_count === 0);
+  const journalRealized = useMemo(() => journalCurrencyComplete ? journalAccounts.reduce((sum, account) => sum + amount(account.realized_net_pnl), 0) : null, [journalAccounts, journalCurrencyComplete]);
+  const journalEquity = useMemo(() => journalCurrencyComplete && journalAccounts.every(account => account.journal_equity !== null) ? journalAccounts.reduce((sum, account) => sum + amount(account.journal_equity), 0) : null, [journalAccounts, journalCurrencyComplete]);
 
   const closedTrades = useMemo(() => journalTrades
     .filter((trade) => trade.status.toLowerCase() === "closed" && trade.closed_at && trade.net_pnl !== null && trade.net_pnl !== undefined)
     .sort((a, b) => new Date(a.closed_at!).getTime() - new Date(b.closed_at!).getTime()), [journalTrades]);
 
   const journalCurve = useMemo<EquityPoint[]>(() => {
-    if (!singleCurrency || journalAccounts.length === 0) return [];
+    if (!singleCurrency || journalAccounts.length === 0 || journalEquity === null || journalAccounts.some(account => amount(account.net_cash_movements) !== 0)) return [];
     let equity = journalInitial;
     let peak = equity;
     let maxDrawdown = 0;
@@ -111,7 +117,7 @@ export default function PortfolioPage() {
       });
     }
     return points;
-  }, [singleCurrency, journalAccounts.length, journalInitial, closedTrades]);
+  }, [singleCurrency, journalAccounts, journalInitial, journalEquity, closedTrades]);
 
   const journalByInstrument = useMemo(() => {
     const totals = new Map<string, number>();
@@ -134,37 +140,27 @@ export default function PortfolioPage() {
   const brokerOnlyPositions = useMemo(() => brokerPositions.filter(position => {
     const journalAccountId = linkedTradingAccounts.get(position.accountId);
     if (!journalAccountId) return true;
-    return !journalOpenTrades.some(trade => {
-      if (trade.journal_account_id !== journalAccountId) return false;
-      const sameSourceId = Boolean(trade.source_trade_id && trade.source_trade_id === position.id);
-      const samePosition = trade.symbol.trim().toUpperCase() === position.instrumentId.trim().toUpperCase()
-        && trade.direction.toLowerCase() === position.side.toLowerCase()
-        && Math.abs(amount(trade.quantity) - amount(position.quantity)) < 0.00000001
-        && Math.abs(amount(trade.entry_price) - amount(position.entryPrice)) < 0.00000001;
-      return sameSourceId || samePosition;
-    });
+    return !journalOpenTrades.some(trade =>
+      trade.journal_account_id === journalAccountId
+      && Boolean(trade.source_trade_id && trade.source_trade_id === position.id)
+    );
   }), [brokerPositions, journalOpenTrades, linkedTradingAccounts]);
   const brokerOpenPositions = brokerOnlyPositions.length;
   const totalOpenPositions = brokerOpenPositions + journalOpenTrades.length;
   const journalPositionsCovered = journalOpenTrades.every(trade => {
     const linkedBrokerAccount = journalAccounts.find(account => account.account_id === trade.journal_account_id)?.linked_trading_account_id;
     if (!linkedBrokerAccount) return false;
-    return brokerPositions.some(position => {
-      if (position.accountId !== linkedBrokerAccount) return false;
-      const sameSourceId = Boolean(trade.source_trade_id && trade.source_trade_id === position.id);
-      const samePosition = trade.symbol.trim().toUpperCase() === position.instrumentId.trim().toUpperCase()
-        && trade.direction.toLowerCase() === String(position.side).toLowerCase()
-        && Math.abs(amount(trade.quantity) - amount(position.quantity)) < 0.00000001
-        && Math.abs(amount(trade.entry_price) - amount(position.entryPrice)) < 0.00000001;
-      return sameSourceId || samePosition;
-    });
+    return brokerPositions.some(position =>
+      position.accountId === linkedBrokerAccount
+      && Boolean(trade.source_trade_id && trade.source_trade_id === position.id)
+    );
   });
   const hasBrokerEquity = brokerPortfolio !== null;
-  const useJournalFallback = !hasBrokerEquity && journalAccounts.length > 0 && singleCurrency;
+  const useJournalFallback = !hasBrokerEquity && journalAccounts.length > 0 && singleCurrency && journalCurrencyComplete && journalEquity !== null;
   const p = brokerPortfolio ?? emptyPortfolio;
   const currency = singleCurrency ? currencies[0] : undefined;
-  const realizedPnl = useJournalFallback ? journalRealized.toFixed(2) : p.realizedPnl;
-  const cumulativeReturn = useJournalFallback && journalInitial > 0 ? (journalRealized / journalInitial) * 100 : p.cumulativeReturnPct;
+  const realizedPnl = useJournalFallback && journalRealized !== null ? journalRealized.toFixed(2) : p.realizedPnl;
+  const cumulativeReturn = useJournalFallback && journalInitial > 0 && journalRealized !== null ? (journalRealized / journalInitial) * 100 : p.cumulativeReturnPct;
   const drawdown = useJournalFallback && journalCurve.length > 0 ? Math.max(...journalCurve.map((point) => point.drawdownPct)) : p.drawdownPct;
   const equitySeries = useJournalFallback ? journalCurve : p.equitySeries;
   const pnlByStrategy = useJournalFallback ? journalBySetup : p.pnlByStrategy;
@@ -186,13 +182,20 @@ export default function PortfolioPage() {
         <p className="metric-sub" role="status">Journal accounts use multiple currencies ({currencies.join(", ")}). Their balances are shown separately below and are not combined without an FX conversion source.</p>
       ) : null}
       {brokerError && !useJournalFallback ? <div className="error" role="alert">Trading portfolio unavailable: {brokerError}</div> : null}
+      {journalExposure ? (
+        <section className="panel" style={{marginBottom:12}} aria-live="polite">
+          <h2 className="panel-title">JOURNAL OPEN EXPOSURE</h2>
+          <p className="metric-sub">{journalExposure.valued_positions} valued · {journalExposure.unvalued_positions} unvalued · reporting currency {journalExposure.reporting_currency}</p>
+          {journalExposure.coverage_complete ? <p>Net exposure: {journalExposure.signed_net_exposure} {journalExposure.reporting_currency} · Gross exposure: {journalExposure.gross_exposure} {journalExposure.reporting_currency}</p> : <p className="metric-sub">Complete monetary totals are withheld because at least one position has no verified mark or conversion rate. Journal-only exposure will not be estimated from chart candles.</p>}
+        </section>
+      ) : null}
       <div className="grid grid-kpi" style={{ marginBottom: 12 }}>
         <GradientAccountCard eyebrow="CONNECTED BROKER" title="Broker equity">
           <div className="portfolio-equity-value">{hasBrokerEquity ? formatPerformanceValue(p.totalEquity,currency ?? "USD",performanceMode) : "Unavailable"}</div>
           <div className="portfolio-equity-caption">{hasBrokerEquity ? "Broker-reported equity · independent of Journal balances" : "No broker equity snapshot is available"}</div>
         </GradientAccountCard>
-        <Metric label="JOURNAL EQUITY" value={singleCurrency ? formatPerformanceValue(journalEquity.toFixed(2),currency ?? "USD",performanceMode) : "Multiple currencies"} className="portfolio-brand-card" sub={singleCurrency ? "Manual Journal ledger · initial balance plus closed-trade net P&L" : "Journal balances remain separate by account currency"} />
-        <Metric label="REALIZED P&L" value={realizedPnl === null ? "Unknown" : formatPerformanceValue(realizedPnl,currency ?? "USD",performanceMode,{percentage:journalInitial>0?(journalRealized/journalInitial)*100:null})} signed signValue={realizedPnl === null ? undefined : amount(realizedPnl)} className="portfolio-brand-card portfolio-brand-card--realized" help="The profit or loss from trades that have been closed. It does not include the changing result of open trades." />
+        <Metric label="JOURNAL EQUITY" value={!singleCurrency ? "Multiple currencies" : journalEquity === null ? "Incomplete" : formatPerformanceValue(journalEquity.toFixed(2),currency ?? "USD",performanceMode)} className="portfolio-brand-card" sub={!singleCurrency ? "Journal balances remain separate by account currency" : journalEquity === null ? "At least one closed trade has missing P&L or a different P&L currency; reconcile it before account equity can be reported." : "Manual Journal ledger · opening balance + cash movements + realized trade P&L"} />
+        <Metric label="REALIZED P&L" value={realizedPnl === null ? "Unknown" : formatPerformanceValue(realizedPnl,currency ?? "USD",performanceMode,{percentage:journalRealized !== null && journalInitial>0?(journalRealized/journalInitial)*100:null})} signed signValue={realizedPnl === null ? undefined : amount(realizedPnl)} className="portfolio-brand-card portfolio-brand-card--realized" help="The profit or loss from trades that have been closed. It does not include the changing result of open trades." />
         <Metric label="UNREALIZED P&L" value={formatPerformanceValue(useJournalFallback ? "0" : p.unrealizedPnl,currency ?? "USD",performanceMode)} signed signValue={amount(useJournalFallback ? "0" : p.unrealizedPnl)} className="portfolio-brand-card portfolio-brand-card--unrealized" help={useJournalFallback ? "Displayed as $0.00 because broker-valued open-position P&L is not available in Journal-ledger mode; this is a placeholder, not a verified zero P&L." : "The current profit or loss on trades that are still open. This amount can change as market prices move."} />
         <div className="metric panel portfolio-brand-card portfolio-brand-card--return">
           <div className="metric-label">CUMULATIVE RETURN <InfoTooltip label="Cumulative return" content="The percentage gain or loss compared with the starting balance over the selected period." /></div>
@@ -211,8 +214,8 @@ export default function PortfolioPage() {
                 <tr key={account.account_id}>
                   <td>{account.name}</td><td>{account.currency}</td>
                   <td className="num">{formatPerformanceValue(account.initial_balance,account.currency,performanceMode)}</td>
-                  <td className={`num ${amount(account.realized_net_pnl) >= 0 ? "pos" : "neg"}`}>{formatPerformanceValue(account.realized_net_pnl,account.currency,performanceMode,{percentage:Number(account.initial_balance)>0?(Number(account.realized_net_pnl)/Number(account.initial_balance))*100:null})}</td>
-                  <td className="num">{formatPerformanceValue(account.journal_equity,account.currency,performanceMode)}</td>
+                  <td className={`num ${account.realized_net_pnl === null ? "" : amount(account.realized_net_pnl) >= 0 ? "pos" : "neg"}`}>{account.realized_net_pnl === null ? "Unconverted P&L" : formatPerformanceValue(account.realized_net_pnl,account.currency,performanceMode,{percentage:Number(account.initial_balance)>0?(Number(account.realized_net_pnl)/Number(account.initial_balance))*100:null})}</td>
+                  <td className="num">{account.journal_equity === null ? "Incomplete" : formatPerformanceValue(account.journal_equity,account.currency,performanceMode)}</td>
                   <td>{account.linked_trading_account_id || "Journal only"}</td><td className="num">{account.trade_count}</td>
                 </tr>
               ))}</tbody>
@@ -240,7 +243,7 @@ export default function PortfolioPage() {
         <div className="panel-title">DRAWDOWN</div>
         {equitySeries.length > 0 ? <DrawdownChart series={equitySeries} /> : <p className="metric-sub">No historical drawdown series is available yet.</p>}
       </div>
-      {journalAccounts.length > 0 && singleCurrency && useJournalFallback ? (
+      {journalAccounts.length > 0 && singleCurrency && useJournalFallback && journalRealized !== null && journalEquity !== null ? (
         <p className="metric-sub">Journal portfolio: {formatPerformanceValue(journalInitial.toFixed(2),currency!,performanceMode)} starting balance · {formatPerformanceValue(journalRealized.toFixed(2),currency!,performanceMode,{percentage:journalInitial>0?(journalRealized/journalInitial)*100:null})} realized P&L · {closedTrades.length} closed trades included in the equity curve.</p>
       ) : null}
     </div>

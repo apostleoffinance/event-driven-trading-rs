@@ -21,6 +21,8 @@ mod calculations;
 mod csv_import;
 mod dashboard;
 mod excursions;
+mod finance;
+mod valuation;
 mod http;
 mod imports;
 mod intelligence;
@@ -189,6 +191,9 @@ fn build_router(state: AppState, origins: Vec<HeaderValue>) -> Router {
             "/api/v1/journal/portfolio",
             get(resources::journal_portfolio),
         )
+        .route("/api/v1/journal/exposure", get(finance::exposure))
+        .route("/api/v1/journal/accounts/{id}/cash-entries", get(finance::list_cash_entries).post(finance::create_cash_entry))
+        .route("/api/v1/journal/accounts/{id}/cash-entries/{entry_id}/reverse", axum::routing::post(finance::reverse_cash_entry))
         .route(
             "/api/v1/journal/accounts/{id}/risk-policy",
             get(risk_policy::get).put(risk_policy::put),

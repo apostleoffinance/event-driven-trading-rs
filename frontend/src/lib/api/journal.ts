@@ -15,6 +15,18 @@ export type JournalAccount = {
 export type JournalSetup = {
   id: string; name: string; description?: string | null; rules_json: Record<string, unknown>; archived?: boolean;
 };
+export type JournalCashEntry = {
+  id:string; entry_type:"deposit"|"withdrawal"|"adjustment"|"reversal"; amount:string;
+  signed_amount:string; currency:string; description?:string|null; idempotency_key:string;
+  reverses_entry_id?:string|null; created_at:string;
+};
+export type JournalExposureReport = {
+  reporting_currency:string; coverage_complete:boolean; valued_positions:number; unvalued_positions:number;
+  signed_net_exposure:string|null; gross_exposure:string|null;
+  positions:Array<{position_id:string;account_id:string;symbol:string;status:"valued"|"unvalued";reason:string|null;spec_version:number|null;asset_class:string|null;quantity_unit:string|null;base_currency:string|null;
+    mark_source:string|null;marked_at:string|null;fx_source:string|null;fx_rate_at:string|null;quote_currency:string|null;signed_exposure:string|null;gross_exposure:string|null;
+    reporting_currency:string;reporting_signed_exposure:string|null;reporting_gross_exposure:string|null}>;
+};
 export type JournalRiskPolicy = {
   profile_name: string; firm_name: string | null; program_name: string | null;
   account_type: "personal" | "prop" | "challenge" | "funded" | "demo";
@@ -155,7 +167,23 @@ export const journalApi = {
   },
   async journalPortfolio() {
     requireApiMode();
-    return (await apiRequest<DataEnvelope<Array<{account_id:string;name:string;currency:string;initial_balance:string;realized_net_pnl:string;journal_equity:string;trade_count:number;linked_trading_account_id:string|null}>>>("/api/v1/journal/portfolio",{service:"journal"})).data;
+    return (await apiRequest<DataEnvelope<Array<{account_id:string;name:string;currency:string;initial_balance:string;realized_net_pnl:string|null;net_cash_movements:string;journal_equity:string|null;unconverted_trade_count:number;trade_count:number;linked_trading_account_id:string|null}>>>("/api/v1/journal/portfolio",{service:"journal"})).data;
+  },
+  async listCashEntries(accountId:string) {
+    requireApiMode();
+    return (await apiRequest<DataEnvelope<JournalCashEntry[]>>(`/api/v1/journal/accounts/${encodeURIComponent(accountId)}/cash-entries`,{service:"journal"})).data;
+  },
+  async createCashEntry(accountId:string,input:{entry_type:"deposit"|"withdrawal"|"adjustment";amount:string;direction?:"in"|"out";currency:string;description?:string;idempotency_key:string}) {
+    requireApiMode();
+    return apiRequest<DataEnvelope<{id:string;already_recorded?:boolean}>>(`/api/v1/journal/accounts/${encodeURIComponent(accountId)}/cash-entries`,{method:"POST",service:"journal",body:JSON.stringify(input)});
+  },
+  async reverseCashEntry(accountId:string,entryId:string,input:{idempotency_key:string;description?:string}) {
+    requireApiMode();
+    return apiRequest<DataEnvelope<{id:string;reverses_entry_id:string}>>(`/api/v1/journal/accounts/${encodeURIComponent(accountId)}/cash-entries/${encodeURIComponent(entryId)}/reverse`,{method:"POST",service:"journal",body:JSON.stringify(input)});
+  },
+  async journalExposure() {
+    requireApiMode();
+    return (await apiRequest<DataEnvelope<JournalExposureReport>>("/api/v1/journal/exposure",{service:"journal"})).data;
   },
   async updateAccount(id: string, input: { name: string; broker?: string | null; account_type: string; currency: string; initial_balance: string }) {
     requireApiMode(); return apiRequest<void>(`/api/v1/journal/accounts/${encodeURIComponent(id)}`, { method: "PUT", service: "journal", body: JSON.stringify(input) });
