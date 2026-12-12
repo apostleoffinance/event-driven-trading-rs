@@ -155,7 +155,23 @@ export const journalApi = {
   },
   async journalPortfolio() {
     requireApiMode();
-    return (await apiRequest<DataEnvelope<Array<{account_id:string;name:string;currency:string;initial_balance:string;realized_net_pnl:string;journal_equity:string;trade_count:number;linked_trading_account_id:string|null}>>>("/api/v1/journal/portfolio",{service:"journal"})).data;
+    return (await apiRequest<DataEnvelope<Array<{account_id:string;name:string;currency:string;initial_balance:string;realized_net_pnl:string;net_cash_movements:string;journal_equity:string;trade_count:number;linked_trading_account_id:string|null}>>>("/api/v1/journal/portfolio",{service:"journal"})).data;
+  },
+  async listCashEntries(accountId:string) {
+    requireApiMode();
+    return (await apiRequest<DataEnvelope<JournalCashEntry[]>>(`/api/v1/journal/accounts/${encodeURIComponent(accountId)}/cash-entries`,{service:"journal"})).data;
+  },
+  async createCashEntry(accountId:string,input:{entry_type:"deposit"|"withdrawal"|"adjustment";amount:string;direction?:"in"|"out";currency:string;description?:string;idempotency_key:string}) {
+    requireApiMode();
+    return apiRequest<DataEnvelope<{id:string;already_recorded?:boolean}>>(`/api/v1/journal/accounts/${encodeURIComponent(accountId)}/cash-entries`,{method:"POST",service:"journal",body:JSON.stringify(input)});
+  },
+  async reverseCashEntry(accountId:string,entryId:string,input:{idempotency_key:string;description?:string}) {
+    requireApiMode();
+    return apiRequest<DataEnvelope<{id:string;reverses_entry_id:string}>>(`/api/v1/journal/accounts/${encodeURIComponent(accountId)}/cash-entries/${encodeURIComponent(entryId)}/reverse`,{method:"POST",service:"journal",body:JSON.stringify(input)});
+  },
+  async journalExposure() {
+    requireApiMode();
+    return (await apiRequest<DataEnvelope<JournalExposureReport>>("/api/v1/journal/exposure",{service:"journal"})).data;
   },
   async updateAccount(id: string, input: { name: string; broker?: string | null; account_type: string; currency: string; initial_balance: string }) {
     requireApiMode(); return apiRequest<void>(`/api/v1/journal/accounts/${encodeURIComponent(id)}`, { method: "PUT", service: "journal", body: JSON.stringify(input) });
