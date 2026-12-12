@@ -16,12 +16,9 @@ CREATE TABLE IF NOT EXISTS broker_server_timezone_profiles (
   evidence_source TEXT NOT NULL CHECK (length(trim(evidence_source)) > 0),
   evidence_reference TEXT,
   profile_version INTEGER NOT NULL CHECK (profile_version > 0),
-  effective_from TIMESTAMPTZ,
-  effective_until TIMESTAMPTZ,
   active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  CHECK (effective_until IS NULL OR effective_from IS NULL OR effective_until > effective_from),
   UNIQUE(platform, broker_key, server_key, profile_version)
 );
 
