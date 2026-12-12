@@ -48,4 +48,13 @@ async fn instrument_specs_are_versioned_and_only_one_version_is_active(pool: PgP
     let duplicate_active = sqlx::query("INSERT INTO journal_instrument_specs(symbol,asset_class,version,quantity_unit,contract_multiplier,quote_currency,valuation_formula,active) VALUES ('TESTFX','forex',3,'base_units',1,'USD','quantity_times_price_times_multiplier',TRUE)")
         .execute(&pool).await;
     assert!(duplicate_active.is_err(), "only one active specification per symbol is allowed");
+
+    let mutate_contract = sqlx::query("UPDATE journal_instrument_specs SET contract_multiplier=10 WHERE symbol='TESTFX' AND version=2")
+        .execute(&pool).await;
+    assert!(mutate_contract.is_err(), "published instrument contract metadata is immutable");
+
+    sqlx::query("UPDATE journal_instrument_specs SET active=FALSE WHERE symbol='TESTFX' AND version=2")
+        .execute(&pool).await.expect("deactivating a specification is permitted");
+    sqlx::query("INSERT INTO journal_instrument_specs(symbol,asset_class,version,quantity_unit,contract_multiplier,quote_currency,valuation_formula,active) VALUES ('TESTFX','forex',3,'base_units',1,'USD','quantity_times_price_times_multiplier',TRUE)")
+        .execute(&pool).await.expect("new spec version can be activated");
 }
