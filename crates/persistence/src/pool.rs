@@ -59,6 +59,20 @@ fn is_complete_pre_session_intelligence_history(
     versions == expected
 }
 
+/// Recognize the exact complete schema immediately before the session/equity
+/// remediation migration. This remains fail-closed for arbitrary partial histories.
+fn is_complete_pre_session_equity_history(
+    versions: &[i64],
+    current: &BTreeMap<i64, Vec<u8>>,
+) -> bool {
+    let expected = current
+        .keys()
+        .filter(|version| **version <= 20261213000002)
+        .copied()
+        .collect::<Vec<_>>();
+    versions == expected
+}
+
 /// Recognize the exact complete schema immediately before the waitlist
 /// migration. This is a supported forward-upgrade point, not a blanket
 /// allowance for arbitrary partial histories.
@@ -365,6 +379,8 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             is_complete_pre_financial_integrity_history(&applied_versions, &current);
         let session_intelligence_predecessor =
             is_complete_pre_session_intelligence_history(&applied_versions, &current);
+        let session_equity_predecessor =
+            is_complete_pre_session_equity_history(&applied_versions, &current);
         let current_complete = current.keys().copied().collect::<Vec<_>>();
         let recovery_history = is_known_recovery_history(&applied_versions);
         let waitlist_predecessor =
@@ -388,6 +404,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             || tentrade_seed_predecessor
                 || financial_integrity_predecessor
             || session_intelligence_predecessor
+            || session_equity_predecessor
             || applied_versions == current_complete
             || recovery_history;
         if !recognized {
@@ -485,7 +502,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 validate_journal_lifecycle_schema(connection).await?;
             }
             if jimp_preview_predecessor || timezone_profile_predecessor || iana_timezone_predecessor || tentrade_seed_predecessor
-                || financial_integrity_predecessor || session_intelligence_predecessor || applied_versions == current_complete {
+                || financial_integrity_predecessor || session_intelligence_predecessor || session_equity_predecessor || applied_versions == current_complete {
                 validate_journal_execution_import_schema(connection).await?;
             }
             if timezone_profile_predecessor || iana_timezone_predecessor || tentrade_seed_predecessor
@@ -495,7 +512,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             if iana_timezone_predecessor {
                 validate_pre_iana_timezone_profile_schema(connection).await?;
             }
-            if tentrade_seed_predecessor || financial_integrity_predecessor || session_intelligence_predecessor {
+            if tentrade_seed_predecessor || financial_integrity_predecessor || session_intelligence_predecessor || session_equity_predecessor {
                 validate_timezone_profile_schema(connection).await?;
             }
             if session_intelligence_predecessor {
@@ -1175,7 +1192,7 @@ mod migration_history_tests {
         is_complete_pre_waitlist_history, is_complete_pre_lifecycle_history,
         is_complete_pre_execution_import_history, is_complete_pre_timezone_history,
         is_complete_pre_iana_timezone_history, is_complete_pre_tentrade_seed_history,
-        is_complete_pre_session_intelligence_history, is_known_recovery_history, KNOWN_RECOVERY_HISTORY,
+        is_complete_pre_session_intelligence_history, is_complete_pre_session_equity_history, is_known_recovery_history, KNOWN_RECOVERY_HISTORY,
     };
     use std::collections::BTreeMap;
 
@@ -1189,7 +1206,7 @@ mod migration_history_tests {
             20261114000002, 20261115000001, 20261119000001, 20261119000002,
             20261125000001, 20261125000002, 20261127000001, 20261208000001,
             20261209000001, 20261211000001, 20261212000001, 20261212000002,
-            20261212000003, 20261212000004, 20261213000001, 20261213000002,
+            20261212000003, 20261212000004, 20261213000001, 20261213000002, 20261213000003,
         ]
         .into_iter()
         .map(|version| (version, Vec::new()))
@@ -1412,6 +1429,22 @@ mod migration_history_tests {
         unknown.push(20261213000003);
         unknown.sort_unstable();
         assert!(!is_complete_pre_session_intelligence_history(&unknown, &current));
+    }
+
+
+    #[test]
+    fn accepts_exact_complete_pre_session_equity_history() {
+        let current = current_migrations();
+        let predecessor = current.keys().filter(|version| **version <= 20261213000002).copied().collect::<Vec<_>>();
+        assert_eq!(predecessor.last(), Some(&20261213000002));
+        assert!(is_complete_pre_session_equity_history(&predecessor, &current));
+        let mut partial = predecessor.clone();
+        partial.pop();
+        assert!(!is_complete_pre_session_equity_history(&partial, &current));
+        let mut unknown = predecessor;
+        unknown.push(20261213000004);
+        unknown.sort_unstable();
+        assert!(!is_complete_pre_session_equity_history(&unknown, &current));
     }
 
     #[test]
