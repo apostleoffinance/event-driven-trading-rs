@@ -354,6 +354,44 @@ pub async fn link_trading_account(
     }
 }
 
+fn calculate_journal_equity(
+    initial_balance: Decimal,
+    cash_movements: Decimal,
+    realized_net_pnl: Decimal,
+    currency_complete: bool,
+) -> Option<Decimal> {
+    currency_complete.then_some(initial_balance + cash_movements + realized_net_pnl)
+}
+
+#[cfg(test)]
+mod journal_equity_tests {
+    use super::calculate_journal_equity;
+    use rust_decimal::Decimal;
+    use std::str::FromStr;
+
+    #[test]
+    fn journal_equity_includes_opening_balance_cash_movements_and_realized_pnl() {
+        let equity = calculate_journal_equity(
+            Decimal::from_str("10000").unwrap(),
+            Decimal::from_str("1500").unwrap(),
+            Decimal::from_str("-250").unwrap(),
+            true,
+        );
+        assert_eq!(equity, Some(Decimal::from_str("11250").unwrap()));
+    }
+
+    #[test]
+    fn journal_equity_is_withheld_when_any_trade_pnl_is_unconverted() {
+        let equity = calculate_journal_equity(
+            Decimal::from_str("10000").unwrap(),
+            Decimal::from_str("1500").unwrap(),
+            Decimal::from_str("250").unwrap(),
+            false,
+        );
+        assert_eq!(equity, None);
+    }
+}
+
 /// Journal-ledger portfolio values include all active Journal accounts, including linked accounts.
 /// Consumers must keep these balances separate from broker-reported equity to prevent double counting.
 pub async fn journal_portfolio(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -390,7 +428,7 @@ pub async fn journal_portfolio(State(state): State<AppState>, headers: HeaderMap
                 "initial_balance":initial_balance.to_string(),
                 "realized_net_pnl":if currency_complete { Some(net_pnl.to_string()) } else { None },
                 "net_cash_movements":cash_movements.to_string(),
-                "journal_equity":if currency_complete { Some((initial_balance+cash_movements+net_pnl).to_string()) } else { None },
+                "journal_equity":calculate_journal_equity(initial_balance,cash_movements,net_pnl,currency_complete).map(|value| value.to_string()),
                 "unconverted_trade_count":unconverted_trade_count,
                 "trade_count":trade_count,"linked_trading_account_id":linked_trading_account_id
             })
