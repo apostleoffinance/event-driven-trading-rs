@@ -19,6 +19,7 @@ type JournalPortfolioAccount = {
   currency: string;
   initial_balance: string;
   realized_net_pnl: string;
+  net_cash_movements: string;
   journal_equity: string;
   trade_count: number;
   linked_trading_account_id: string | null;
