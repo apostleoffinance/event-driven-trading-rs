@@ -64,6 +64,140 @@ fn auth_error(error: ApiAuthError) -> Response {
     error.into_response()
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionWindowPreference {
+    pub timezone: String,
+    pub start: String,
+    pub end: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionWindowsPreference {
+    pub asia: SessionWindowPreference,
+    pub london: SessionWindowPreference,
+    pub new_york: SessionWindowPreference,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionPreferencesInput {
+    pub display_timezone: String,
+    pub session_windows: SessionWindowsPreference,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct SessionPreferencesRow {
+    display_timezone: String,
+    session_windows: serde_json::Value,
+}
+
+fn validate_session_window(window: &SessionWindowPreference) -> bool {
+    let start = NaiveTime::parse_from_str(&window.start, "%H:%M");
+    let end = NaiveTime::parse_from_str(&window.end, "%H:%M");
+    !window.timezone.trim().is_empty()
+        && window.timezone.trim() == window.timezone
+        && window.timezone.len() <= 64
+        && start.is_ok()
+        && end.is_ok()
+        && start.ok().zip(end.ok()).is_some_and(|(start, end)| start < end)
+}
+
+pub async fn get_session_preferences(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let claims = match state.auth.authenticate(&headers) {
+        Ok(value) => value,
+        Err(error) => return auth_error(error),
+    };
+    if sqlx::query("INSERT INTO journal_session_preferences(owner_id) VALUES($1) ON CONFLICT(owner_id) DO NOTHING")
+        .bind(&claims.sub)
+        .execute(state.store.pool())
+        .await
+        .is_err()
+    {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+            "error":{"code":"internal_error","message":"Unable to initialize session preferences"}
+        }))).into_response();
+    }
+    match sqlx::query_as::<_, SessionPreferencesRow>(
+        "SELECT display_timezone, session_windows FROM journal_session_preferences WHERE owner_id=$1"
+    )
+    .bind(&claims.sub)
+    .fetch_one(state.store.pool())
+    .await {
+        Ok(row) => Json(serde_json::json!({"data":{
+            "display_timezone":row.display_timezone,
+            "session_windows":row.session_windows
+        }})).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+            "error":{"code":"internal_error","message":"Unable to load session preferences"}
+        }))).into_response(),
+    }
+}
+
+pub async fn update_session_preferences(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<SessionPreferencesInput>,
+) -> Response {
+    let claims = match state.auth.authenticate(&headers) {
+        Ok(value) => value,
+        Err(error) => return auth_error(error),
+    };
+    let windows = [&input.session_windows.asia, &input.session_windows.london, &input.session_windows.new_york];
+    if input.display_timezone.trim().is_empty()
+        || input.display_timezone.trim() != input.display_timezone
+        || input.display_timezone.len() > 64
+        || windows.iter().any(|window| !validate_session_window(window))
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":{"code":"invalid_session_preferences","message":"Use valid IANA timezone names and HH:MM session windows where start is earlier than end."}
+        }))).into_response();
+    }
+    let mut zones = vec![input.display_timezone.clone()];
+    zones.extend(windows.iter().map(|window| window.timezone.clone()));
+    zones.sort();
+    zones.dedup();
+    let valid_zone_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM pg_timezone_names WHERE name = ANY($1)"
+    )
+    .bind(&zones)
+    .fetch_one(state.store.pool())
+    .await;
+    match valid_zone_count {
+        Ok(count) if count == zones.len() as i64 => {}
+        Ok(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":{"code":"invalid_timezone","message":"One or more timezone identifiers are not recognized by the server's IANA timezone database."}
+        }))).into_response(),
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+            "error":{"code":"internal_error","message":"Unable to validate timezone preferences"}
+        }))).into_response(),
+    }
+    let windows_json = match serde_json::to_value(&input.session_windows) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":{"code":"invalid_session_preferences","message":"Session windows could not be serialized."}
+        }))).into_response(),
+    };
+    let saved = sqlx::query(
+        "INSERT INTO journal_session_preferences(owner_id,display_timezone,session_windows,updated_at) VALUES($1,$2,$3,NOW()) ON CONFLICT(owner_id) DO UPDATE SET display_timezone=EXCLUDED.display_timezone,session_windows=EXCLUDED.session_windows,updated_at=NOW()"
+    )
+    .bind(&claims.sub)
+    .bind(&input.display_timezone)
+    .bind(sqlx::types::Json(windows_json))
+    .execute(state.store.pool())
+    .await;
+    match saved {
+        Ok(_) => Json(serde_json::json!({"data":input})).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+            "error":{"code":"internal_error","message":"Unable to save session preferences"}
+        }))).into_response(),
+    }
+}
+
 /// Legacy Journal imports stored maximum adverse excursion (MAE) as a
 /// positive magnitude, while the analytics domain uses signed R values where
 /// adverse movement is non-positive. Normalize at the read boundary so old
