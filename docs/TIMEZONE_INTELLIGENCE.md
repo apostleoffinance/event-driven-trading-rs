@@ -89,6 +89,22 @@ after the exact server identity and its historical clock policy are
 independently corroborated. For non-IANA/custom clocks, curate the historical
 schedule directly.
 
+Operators can review newly observed identities with:
+
+```sql
+SELECT platform, display_broker, display_server, report_count,
+       first_seen_at, last_seen_at, earliest_source_time, latest_source_time
+FROM broker_server_timezone_profile_candidates
+ORDER BY report_count DESC, last_seen_at DESC;
+```
+
+To create a verified IANA-backed profile, the operator must first establish
+the exact server's timezone from broker-published or independently corroborated
+evidence. The profile row should store the canonical broker/server key, a
+positive profile version, the evidence source/reference, the IANA timezone,
+and `verification_status='verified'`. Do not activate competing profiles for
+the same canonical identity.
+
 Example alias registration (replace IDs and labels only after review):
 
 ```sql
