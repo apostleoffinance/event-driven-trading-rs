@@ -402,7 +402,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             || timezone_profile_predecessor
             || iana_timezone_predecessor
             || tentrade_seed_predecessor
-                || financial_integrity_predecessor
+            || financial_integrity_predecessor
             || session_intelligence_predecessor
             || session_equity_predecessor
             || applied_versions == current_complete
@@ -1439,7 +1439,11 @@ mod migration_history_tests {
     #[test]
     fn accepts_exact_complete_pre_session_equity_history() {
         let current = current_migrations();
-        let predecessor = current.keys().filter(|version| **version <= 20261213000002).copied().collect::<Vec<_>>();
+        let predecessor = current
+            .keys()
+            .filter(|version| **version <= 20261213000002)
+            .copied()
+            .collect::<Vec<_>>();
         assert_eq!(predecessor.last(), Some(&20261213000002));
         assert!(is_complete_pre_session_equity_history(&predecessor, &current));
         let mut partial = predecessor.clone();
