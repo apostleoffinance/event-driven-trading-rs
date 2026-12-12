@@ -158,6 +158,7 @@ pub fn reconstruct_journal_trade(
     let mut other_fees = Decimal::ZERO;
     let mut gross_pnl = Decimal::ZERO;
     let mut all_closes_have_pnl = true;
+    let mut all_execution_fees_known = true;
     let mut closed_at = None;
     let mut execution_ids = Vec::with_capacity(ordered.len());
 
@@ -176,6 +177,16 @@ pub fn reconstruct_journal_trade(
         commission += execution.commission;
         swap += execution.swap;
         other_fees += execution.other_fees;
+        // Import adapters store non-null numeric fee columns for compatibility,
+        // while source_metadata preserves whether the source actually supplied
+        // each fee. Never report net P&L as complete when any source fee is unknown.
+        if let Some(known) = execution.source_metadata.get("source_fee_fields_known").and_then(serde_json::Value::as_object) {
+            let commission_known = known.get("commission").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            let swap_known = known.get("swap").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            let other_fees_known = known.get("other_fees").or_else(|| known.get("fee"))
+                .and_then(serde_json::Value::as_bool).unwrap_or(false);
+            all_execution_fees_known &= commission_known && swap_known && other_fees_known;
+        }
         execution_ids.push(execution.source_execution_id.clone().unwrap_or_else(|| execution.id.clone()));
 
         match execution.execution_type {
@@ -231,7 +242,11 @@ pub fn reconstruct_journal_trade(
     let gross = if closed_quantity > Decimal::ZERO && all_closes_have_pnl {
         Some(gross_pnl)
     } else { None };
-    let net = gross.map(|value| value + commission + swap + other_fees);
+    let net = if all_execution_fees_known {
+        gross.map(|value| value + commission + swap + other_fees)
+    } else {
+        None
+    };
 
     Ok(ReconstructedJournalTrade {
         source_position_id: position_id,
@@ -272,6 +287,19 @@ mod tests {
             commission: Decimal::new(-2, 0), swap: Decimal::ZERO, other_fees: Decimal::ZERO,
             realized_pnl: pnl.map(Decimal::from), source_metadata: json!({"fixture":true}),
         }
+    }
+
+    #[test]
+    fn refuses_to_mark_net_pnl_complete_when_source_fee_fields_are_unknown() {
+        let mut entry = execution("entry", JournalExecutionType::Entry, JournalExecutionSide::Buy, 0, 1, 10000, None);
+        entry.source_system = Some("ctrader".into());
+        entry.source_metadata = json!({"source_fee_fields_known":{"commission":true,"swap":true,"other_fees":false}});
+        let mut exit = execution("exit", JournalExecutionType::Exit, JournalExecutionSide::Sell, 1, 1, 10100, Some(10));
+        exit.source_system = Some("ctrader".into());
+        exit.source_metadata = json!({"source_fee_fields_known":{"commission":true,"swap":true,"other_fees":false}});
+        let result = reconstruct_journal_trade(&[entry, exit]).unwrap();
+        assert_eq!(result.gross_pnl, Some(Decimal::from(10)));
+        assert_eq!(result.net_pnl, None);
     }
 
     #[test]

@@ -83,8 +83,52 @@ The API rejects timestamps inside repeated or skipped daylight-saving clock inte
 - journal_trade_source_records retains position provenance.
 - Trade, source-record, execution, batch, and preview-status writes commit together. A failure rolls back the complete confirmation.
 - Re-importing the same report creates a new preview but skips existing source identities.
+- If the confirmation response is lost after the transaction commits, replaying the same confirmed preview returns the original completed batch result; it does not create a second batch or insert additional records.
+- Concurrent confirmations of the same preview serialize on the preview row lock. Concurrent uploads of the same source identities are additionally protected by the source-identity unique indexes.
 
 Position-level commission, swap, and complete deal-fee attribution must be present before confirmation. Unknown position fees are not silently converted to zero. Execution rows retain per-field fee-known flags in source metadata because the existing execution schema uses non-null numeric fee columns.
+
+
+## Import integrity and recovery
+
+MT5 confirmation persists trades, source-position records, executions, timezone
+profile, batch reconciliation and preview consumption in one PostgreSQL
+transaction. An exception before commit rolls back the entire confirmation;
+the pending preview can be retried until its expiry. If the commit succeeds
+but the HTTP response is lost, the same confirmation request replays the
+completed batch result from its existing import-batch reconciliation record.
+A new preview of the same workbook remains safe because source trade and deal
+execution identities are protected by unique constraints and conflict-safe
+inserts.
+
+The shared execution reconstruction service serializes each owner/account/
+source/position with a PostgreSQL advisory transaction lock, locks the source
+execution rows, and creates the Journal trade plus execution links atomically.
+A retry returns the already-linked trade. Partial or inconsistent linkage is
+reported as a conflict rather than silently repaired. Reconstruction uses
+weighted entry/exit prices, supports multiple entry lots and partial exits,
+rejects over-closing, and only reports net P&L when source fee completeness is
+known.
+
+## cTrader read-only history import
+
+The isolated demo-only cTrader adapter now requests historical deals through
+Spotware's `ProtoOADealListReq`, partitions oversized time windows when the
+API reports `hasMore`, and emits a complete normalized execution event only
+after every window succeeds. cTrader execution timestamps are already UTC;
+the adapter does not apply MT5 broker-local timezone conversion. Volume and
+money scaling use the documented cTrader protocol representations, and
+optional fee presence is preserved in execution source metadata.
+
+The host passes the complete demo event, its authenticated HTTP client and
+EdgeNest bearer token to `submit_execution_history`. The helper calls the
+existing authenticated `POST /api/v1/journal/executions/import` endpoint with
+`source_system=ctrader`, then reconstructs each distinct source position via
+`POST /api/v1/journal/executions/reconstruct`. Both endpoints use
+source-identity deduplication and transactional position reconstruction.
+Live-account access, trading scope, OAuth token storage and broker-authenticated
+end-to-end tests remain outside this adapter slice; an authorised demo account
+and host-side secure token persistence are prerequisites for a live handshake.
 
 ## Source timestamps and shared timezone intelligence
 
@@ -96,7 +140,7 @@ The preview identifies the report company and broker-server string and looks up,
 
 When a profile is found, the preview returns its base offset, historical transitions and provenance, and the Journal UI pre-fills the configuration. If no profile exists, the user supplies a broker-confirmed base offset and transitions. After a successful import, that schedule is saved against the Journal account and exact source identity for subsequent imports.
 
-Catalog profiles are versioned and only records marked verified and active are eligible for automatic use. Ordinary users cannot create globally verified profiles. Until the platform has a dedicated broker-registry approval authority, catalog curation is an operator-controlled database process with independently reviewed evidence. No TenTrade profile is seeded by this change.
+Catalog profiles are versioned and only records marked verified and active are eligible for automatic use. Ordinary users cannot create globally verified profiles. Until the platform has a dedicated broker-registry approval authority, catalog curation is an operator-controlled database process with independently reviewed evidence. The user-approved operational assumption for Evalanch Ltd. / TenTrade-Server is stored separately as fixed UTC+03:00 with no DST transitions. Its provenance explicitly records that this is user-authorized and not independent broker confirmation.
 
 The selected schedule and its provenance are recorded in each imported trade's source metadata. A fixed offset must not be used for a report spanning a server daylight-saving change. If the report contains a timestamp inside a repeated or skipped clock interval, confirmation is rejected rather than assigning an invented UTC instant. See docs/TIMEZONE_INTELLIGENCE.md for the shared service contract, trust model and operational limits.
 
