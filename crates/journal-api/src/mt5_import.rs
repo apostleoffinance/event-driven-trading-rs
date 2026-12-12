@@ -594,12 +594,19 @@ pub async fn confirm(
 mod tests {
     use super::*;
 
+    fn schedule(base: i32, effective_at: &str, next: i32) -> OffsetSchedule {
+        OffsetSchedule {
+            base_utc_offset_minutes: base,
+            transitions: vec![OffsetTransition {
+                effective_at: effective_at.into(),
+                offset_minutes: next,
+            }],
+        }
+    }
+
     #[test]
     fn offset_schedule_applies_historical_transition() {
-        let schedule = OffsetSchedule::new(180, &[OffsetTransition {
-            effective_at: "2026-10-25 03:00:00".into(),
-            offset_minutes: 120,
-        }]).unwrap();
+        let schedule = schedule(180, "2026-10-25 03:00:00", 120);
         let before = source_time("2026.10.24 12:00:00", &schedule).unwrap();
         let after = source_time("2026.11.04 12:00:00", &schedule).unwrap();
         assert_eq!(before.to_rfc3339(), "2026-10-24T09:00:00+00:00");
@@ -608,28 +615,25 @@ mod tests {
 
     #[test]
     fn offset_schedule_rejects_repeated_dst_hour() {
-        let schedule = OffsetSchedule::new(180, &[OffsetTransition {
-            effective_at: "2026-10-25 03:00:00".into(),
-            offset_minutes: 120,
-        }]).unwrap();
+        let schedule = schedule(180, "2026-10-25 03:00:00", 120);
         assert!(source_time("2026.10.25 02:30:00", &schedule).is_err());
     }
 
     #[test]
     fn offset_schedule_rejects_nonexistent_dst_hour() {
-        let schedule = OffsetSchedule::new(120, &[OffsetTransition {
-            effective_at: "2026-03-29 02:00:00".into(),
-            offset_minutes: 180,
-        }]).unwrap();
+        let schedule = schedule(120, "2026-03-29 02:00:00", 180);
         assert!(source_time("2026.03.29 02:30:00", &schedule).is_err());
     }
 
     #[test]
     fn offset_schedule_requires_ordered_transitions() {
-        let transitions = [
-            OffsetTransition { effective_at:"2026-10-25 03:00:00".into(), offset_minutes:120 },
-            OffsetTransition { effective_at:"2026-03-29 02:00:00".into(), offset_minutes:180 },
-        ];
-        assert!(OffsetSchedule::new(180, &transitions).is_err());
+        let schedule = OffsetSchedule {
+            base_utc_offset_minutes: 180,
+            transitions: vec![
+                OffsetTransition { effective_at:"2026-10-25 03:00:00".into(), offset_minutes:120 },
+                OffsetTransition { effective_at:"2026-03-29 02:00:00".into(), offset_minutes:180 },
+            ],
+        };
+        assert_eq!(schedule.validate(), Err(TimezoneError::TransitionsNotOrdered));
     }
 }
