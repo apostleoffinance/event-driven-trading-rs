@@ -111,7 +111,7 @@ export default function PortfolioPage() {
       });
     }
     return points;
-  }, [singleCurrency, journalAccounts.length, journalInitial, closedTrades]);
+  }, [singleCurrency, journalAccounts, journalInitial, closedTrades]);
 
   const journalByInstrument = useMemo(() => {
     const totals = new Map<string, number>();
