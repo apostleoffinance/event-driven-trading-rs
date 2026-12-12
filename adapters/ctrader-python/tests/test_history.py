@@ -108,3 +108,38 @@ def test_journal_bridge_builds_existing_execution_import_contract():
         "source_system": "ctrader",
         "executions": executions,
     }
+
+
+def test_submit_history_imports_once_and_reconstructs_each_unique_position():
+    from ctrader_adapter.journal_import import submit_execution_history
+
+    class Response:
+        def __init__(self, payload): self.payload = payload
+        def raise_for_status(self): return None
+        def json(self): return self.payload
+
+    class Client:
+        def __init__(self): self.calls = []
+        def post(self, url, **kwargs):
+            self.calls.append((url, kwargs))
+            if url.endswith("/import"): return Response({"data": {"batch_id": "batch-1"}})
+            return Response({"data": {"trade": {"id": "trade-1"}}})
+
+    rows = [
+        {"source_execution_id": "1", "source_position_id": "9"},
+        {"source_execution_id": "2", "source_position_id": "9"},
+        {"source_execution_id": "3", "source_position_id": "10"},
+    ]
+    event = {
+        "event_type": "journal.execution_history", "provider": "ctrader",
+        "environment": "demo", "read_only": True, "account_id": "123",
+        "payload": {"complete": True, "has_more": False, "executions": rows},
+    }
+    client = Client()
+    result = submit_execution_history(client, "https://api.example.test", "secret-token", "journal-1", event, 123)
+    assert result["positions_reconstructed"] == 2
+    assert len(client.calls) == 3
+    assert client.calls[0][0].endswith("/api/v1/journal/executions/import")
+    assert client.calls[1][1]["json"]["source_position_id"] == "10"
+    assert client.calls[2][1]["json"]["source_position_id"] == "9"
+    assert all(call[1]["headers"]["Authorization"] == "Bearer secret-token" for call in client.calls)
