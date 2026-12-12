@@ -64,7 +64,9 @@ async fn classifies_market_sessions_with_iana_dst_and_fails_closed(
               "london":{"timezone":"Europe/London","start":"08:00","end":"17:00"},
               "new_york":{"timezone":"America/New_York","start":"08:00","end":"17:00"}}'::jsonb
         )"#
-    ).fetch_one(&pool).await?;
+    )
+    .fetch_one(&pool)
+    .await?;
     assert_eq!(invalid_window, "Unclassified");
 
     let malformed: String = sqlx::query_scalar(
@@ -72,7 +74,9 @@ async fn classifies_market_sessions_with_iana_dst_and_fails_closed(
             '2026-01-12T12:00:00Z'::timestamptz,
             '{"asia":{"timezone":"Asia/Tokyo","start":"invalid","end":"18:00"}}'::jsonb
         )"#
-    ).fetch_one(&pool).await?;
+    )
+    .fetch_one(&pool)
+    .await?;
     assert_eq!(malformed, "Unclassified");
 
     Ok(())
