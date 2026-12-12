@@ -81,19 +81,21 @@ async fn main() {
         .filter_map(|s| s.parse::<HeaderValue>().ok())
         .collect::<Vec<_>>();
 
-    let migrator_pool = persistence::connect(&migrator_database_url)
-        .await
-        .unwrap_or_else(|e| {
-            eprintln!("migration database connection failed: {e}");
-            std::process::exit(2);
-        });
-    persistence::migrate(&migrator_pool)
-        .await
-        .unwrap_or_else(|e| {
-            eprintln!("database migrations failed: {e}");
-            std::process::exit(2);
-        });
-    migrator_pool.close().await;
+    if env::var("EDGENEST_MIGRATIONS_ALREADY_APPLIED").as_deref() != Ok("true") {
+        let migrator_pool = persistence::connect(&migrator_database_url)
+            .await
+            .unwrap_or_else(|e| {
+                eprintln!("migration database connection failed: {e}");
+                std::process::exit(2);
+            });
+        persistence::migrate(&migrator_pool)
+            .await
+            .unwrap_or_else(|e| {
+                eprintln!("database migrations failed: {e}");
+                std::process::exit(2);
+            });
+        migrator_pool.close().await;
+    }
     let pool = persistence::connect(&database_url)
         .await
         .unwrap_or_else(|e| {
