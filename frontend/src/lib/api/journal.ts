@@ -167,7 +167,7 @@ export const journalApi = {
   },
   async journalPortfolio() {
     requireApiMode();
-    return (await apiRequest<DataEnvelope<Array<{account_id:string;name:string;currency:string;initial_balance:string;realized_net_pnl:string;net_cash_movements:string;journal_equity:string;trade_count:number;linked_trading_account_id:string|null}>>>("/api/v1/journal/portfolio",{service:"journal"})).data;
+    return (await apiRequest<DataEnvelope<Array<{account_id:string;name:string;currency:string;initial_balance:string;realized_net_pnl:string|null;net_cash_movements:string;journal_equity:string|null;unconverted_trade_count:number;trade_count:number;linked_trading_account_id:string|null}>>>("/api/v1/journal/portfolio",{service:"journal"})).data;
   },
   async listCashEntries(accountId:string) {
     requireApiMode();
