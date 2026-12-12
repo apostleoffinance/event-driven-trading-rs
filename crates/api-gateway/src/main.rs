@@ -35,11 +35,11 @@ fn start_child(name: &str, executable: &str, bind_key: &str, bind: &str) -> Chil
             .env("JOURNAL_CORS_ORIGINS", &cors)
             .env("MARKET_DATA_CORS_ORIGINS", &cors);
     }
+    command.env("EDGENEST_MIGRATIONS_ALREADY_APPLIED", "true");
     let child = command.spawn().unwrap_or_else(|e| {
         eprintln!("failed to start {name}: {e}");
         std::process::exit(1);
     });
-    command.env("EDGENEST_MIGRATIONS_ALREADY_APPLIED", "true");
     tracing::info!(service = name, "child API process started");
     child
 }
