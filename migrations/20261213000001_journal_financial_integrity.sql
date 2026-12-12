@@ -27,6 +27,31 @@ CREATE TABLE IF NOT EXISTS journal_cash_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_journal_cash_entries_account_time
     ON journal_cash_entries(owner_id,journal_account_id,created_at DESC);
+CREATE OR REPLACE FUNCTION journal_cash_entries_account_guard() RETURNS trigger AS $
+DECLARE
+    account_currency TEXT;
+    account_archived BOOLEAN;
+BEGIN
+    SELECT currency, archived INTO account_currency, account_archived
+      FROM journal_accounts
+     WHERE owner_id=NEW.owner_id AND id=NEW.journal_account_id
+     FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Journal account not found for cash entry';
+    END IF;
+    IF account_archived THEN
+        RAISE EXCEPTION 'archived Journal accounts are read-only';
+    END IF;
+    IF account_currency <> NEW.currency THEN
+        RAISE EXCEPTION 'cash entry currency must match Journal account currency';
+    END IF;
+    RETURN NEW;
+END;
+$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS journal_cash_entries_account_guard ON journal_cash_entries;
+CREATE TRIGGER journal_cash_entries_account_guard
+    BEFORE INSERT ON journal_cash_entries
+    FOR EACH ROW EXECUTE FUNCTION journal_cash_entries_account_guard();
 
 CREATE OR REPLACE FUNCTION journal_cash_entries_immutable() RETURNS trigger AS $$
 BEGIN
