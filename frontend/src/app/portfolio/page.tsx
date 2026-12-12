@@ -183,10 +183,11 @@ export default function PortfolioPage() {
       ) : null}
       {brokerError && !useJournalFallback ? <div className="error" role="alert">Trading portfolio unavailable: {brokerError}</div> : null}
       <div className="grid grid-kpi" style={{ marginBottom: 12 }}>
-        <GradientAccountCard eyebrow={useJournalFallback ? "JOURNAL LEDGER VIEW" : "PORTFOLIO OVERVIEW"} title={performanceMode === "currency" ? "Total equity" : "Account return"}>
-          <div className="portfolio-equity-value">{formatPerformanceValue(totalEquity,currency ?? "USD",performanceMode,{percentage:cumulativeReturn})}</div>
-          <div className="portfolio-equity-caption">{useJournalFallback ? "Journal-ledger equity · broker equity unavailable" : "Broker-reported portfolio equity"}</div>
+        <GradientAccountCard eyebrow="CONNECTED BROKER" title="Broker equity">
+          <div className="portfolio-equity-value">{hasBrokerEquity ? formatPerformanceValue(p.totalEquity,currency ?? "USD",performanceMode) : "Unavailable"}</div>
+          <div className="portfolio-equity-caption">{hasBrokerEquity ? "Broker-reported equity · independent of Journal balances" : "No broker equity snapshot is available"}</div>
         </GradientAccountCard>
+        <Metric label="JOURNAL EQUITY" value={singleCurrency ? formatPerformanceValue(journalEquity.toFixed(2),currency ?? "USD",performanceMode) : "Multiple currencies"} className="portfolio-brand-card" sub={singleCurrency ? "Manual Journal ledger · initial balance plus closed-trade net P&L" : "Journal balances remain separate by account currency"} />
         <Metric label="REALIZED P&L" value={realizedPnl === null ? "Unknown" : formatPerformanceValue(realizedPnl,currency ?? "USD",performanceMode,{percentage:journalInitial>0?(journalRealized/journalInitial)*100:null})} signed signValue={realizedPnl === null ? undefined : amount(realizedPnl)} className="portfolio-brand-card portfolio-brand-card--realized" help="The profit or loss from trades that have been closed. It does not include the changing result of open trades." />
         <Metric label="UNREALIZED P&L" value={formatPerformanceValue(useJournalFallback ? "0" : p.unrealizedPnl,currency ?? "USD",performanceMode)} signed signValue={amount(useJournalFallback ? "0" : p.unrealizedPnl)} className="portfolio-brand-card portfolio-brand-card--unrealized" help={useJournalFallback ? "Displayed as $0.00 because broker-valued open-position P&L is not available in Journal-ledger mode; this is a placeholder, not a verified zero P&L." : "The current profit or loss on trades that are still open. This amount can change as market prices move."} />
         <div className="metric panel portfolio-brand-card portfolio-brand-card--return">
