@@ -43,6 +43,22 @@ fn is_complete_pre_financial_integrity_history(
     versions == expected
 }
 
+
+/// Recognize the exact complete Journal financial-integrity schema immediately
+/// before the session-intelligence migration. This is a supported forward-only
+/// upgrade point for databases that have already applied 20261213000001.
+fn is_complete_pre_session_intelligence_history(
+    versions: &[i64],
+    current: &BTreeMap<i64, Vec<u8>>,
+) -> bool {
+    let expected = current
+        .keys()
+        .filter(|version| **version <= 20261213000001)
+        .copied()
+        .collect::<Vec<_>>();
+    versions == expected
+}
+
 /// Recognize the exact complete schema immediately before the waitlist
 /// migration. This is a supported forward-upgrade point, not a blanket
 /// allowance for arbitrary partial histories.
@@ -347,6 +363,8 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             is_complete_pre_tentrade_seed_history(&applied_versions, &current);
         let financial_integrity_predecessor =
             is_complete_pre_financial_integrity_history(&applied_versions, &current);
+        let session_intelligence_predecessor =
+            is_complete_pre_session_intelligence_history(&applied_versions, &current);
         let current_complete = current.keys().copied().collect::<Vec<_>>();
         let recovery_history = is_known_recovery_history(&applied_versions);
         let waitlist_predecessor =
@@ -369,6 +387,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             || iana_timezone_predecessor
             || tentrade_seed_predecessor
                 || financial_integrity_predecessor
+            || session_intelligence_predecessor
             || applied_versions == current_complete
             || recovery_history;
         if !recognized {
@@ -400,7 +419,8 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || timezone_profile_predecessor
                 || iana_timezone_predecessor
                 || tentrade_seed_predecessor
-                || financial_integrity_predecessor;
+                || financial_integrity_predecessor
+                || session_intelligence_predecessor;
             let has_r3 = applied_versions == r3_complete
                 || applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
@@ -445,6 +465,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || iana_timezone_predecessor
                 || tentrade_seed_predecessor
                 || financial_integrity_predecessor
+                || session_intelligence_predecessor
                 || applied_versions == current_complete
             {
                 validate_waitlist_schema(connection).await?;
@@ -460,18 +481,21 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 validate_journal_lifecycle_schema(connection).await?;
             }
             if jimp_preview_predecessor || timezone_profile_predecessor || iana_timezone_predecessor || tentrade_seed_predecessor
-                || financial_integrity_predecessor || applied_versions == current_complete {
+                || financial_integrity_predecessor || session_intelligence_predecessor || applied_versions == current_complete {
                 validate_journal_execution_import_schema(connection).await?;
             }
             if timezone_profile_predecessor || iana_timezone_predecessor || tentrade_seed_predecessor
                 || financial_integrity_predecessor || applied_versions == current_complete {
                 validate_journal_import_preview_schema(connection).await?;
             }
-            if iana_timezone_predecessor {
+            if iana_timezone_predecessor || session_intelligence_predecessor {
                 validate_pre_iana_timezone_profile_schema(connection).await?;
             }
-            if tentrade_seed_predecessor || financial_integrity_predecessor {
+            if tentrade_seed_predecessor || financial_integrity_predecessor || session_intelligence_predecessor {
                 validate_timezone_profile_schema(connection).await?;
+            }
+            if session_intelligence_predecessor {
+                validate_journal_financial_schema(connection).await?;
             }
         }
     }
