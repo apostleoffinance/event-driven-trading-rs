@@ -12,7 +12,7 @@ This is a historical Journal import only. It does not create OMS orders, fills, 
 2. The API validates the account owner, upload size/content type, XLSX signature, workbook limits, and MT5 report profile.
 3. The engine extracts account metadata, Positions, Orders, Deals, Results, canonical trades, executions, provenance, and validation issues.
 4. The API stores the canonical preview server-side for 30 minutes. The browser receives a preview ID, summary, positions, executions, and warnings; it cannot alter the staged source facts.
-5. The user reviews the report account, destination account, trade/execution samples, warnings, and supplies a broker-confirmed timestamp offset schedule.
+5. The user reviews the report account, destination account, trade/execution samples and warnings. A matching verified or previously confirmed timezone profile is prefilled; otherwise the user supplies a broker-confirmed schedule.
 6. The user explicitly confirms. The API locks and consumes the preview and persists trades, source records, executions, and the import batch in one database transaction.
 7. Existing source identity indexes skip already-imported trades and executions. Reconfirming a consumed preview is rejected.
 
@@ -40,7 +40,7 @@ JSON body:
 ~~~json
 {
   "preview_id": "server-issued-preview-id",
-  "base_utc_offset_minutes": 180,
+  "base_utc_offset_minutes": null,
   "offset_transitions": [
     {
       "effective_at": "2026-10-25 03:00:00",
@@ -51,9 +51,9 @@ JSON body:
 }
 ~~~
 
-effective_at is a broker-server-local timestamp at which the new offset takes effect. Transitions must be chronological. The base offset applies before the first transition. Offset values are minutes east of UTC.
+When base_utc_offset_minutes is null, the API resolves the matching verified catalog profile or previously confirmed Journal-account profile. Otherwise, the supplied offset schedule is validated and used. effective_at is the broker-server-local transition boundary in the schedule contract. Transitions must be chronological. The base offset applies before the first transition. Offset values are minutes east of UTC.
 
-The API rejects timestamps inside repeated or skipped daylight-saving clock intervals because a naive MT5 wall-clock timestamp cannot uniquely identify an instant there. The API does not infer a timezone from the user's browser, the broker name, or the current date.
+The API rejects timestamps inside repeated or skipped daylight-saving clock intervals because a naive MT5 wall-clock timestamp cannot uniquely identify an instant there. The API does not infer a timezone from the user's browser or current date. It only applies an exact matching verified catalog profile or a previously user-confirmed account/server profile; it does not guess based on a broker name alone.
 
 ## Persistence and idempotency
 
