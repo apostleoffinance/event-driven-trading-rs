@@ -40,7 +40,7 @@ export type Mt5ImportPreview = {
   executions:Array<{source_execution_id:string;source_position_id?:string|null;symbol:string;kind:"entry"|"exit";side:"long"|"short";executed_at:{raw:string};quantity:string;price:string}>;
   issues:Mt5ImportIssue[];
   account_warnings:Array<{severity:"warning";code:string;message:string}>;
-  timezone_profile?:{base_utc_offset_minutes:number;offset_transitions:Array<{effective_at:string;offset_minutes:number}>;profile_source:"catalog_verified"|"terminal_detected"|"user_confirmed";catalog_profile_id?:string;catalog_profile_version?:number}|null;
+  timezone_profile?:{base_utc_offset_minutes:number;offset_transitions:Array<{effective_at:string;offset_minutes:number}>;profile_source:"catalog_verified"|"terminal_detected"|"user_confirmed";catalog_profile_id?:string;catalog_profile_version?:number;iana_timezone?:string|null}|null;
 };
 export type Mt5ImportResult = {batch_id:string;status:string;trades:{imported:number;skipped:number};executions:{imported:number;skipped:number};source_file_sha256:string};
 

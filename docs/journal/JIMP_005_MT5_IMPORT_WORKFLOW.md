@@ -1,5 +1,23 @@
 # JIMP-005 — MT5 Journal import workflow
 
+## Broker timezone resolution
+
+The import workflow does not require MT5 Bridge connectivity. It resolves the
+report's exact company/server identity against the shared broker timezone
+catalogue, including reviewed aliases. A verified profile can use a curated
+historical offset schedule or an IANA timezone identifier; for IANA profiles,
+PostgreSQL tzdata generates the historical schedule for the report's timestamp
+range. A previously confirmed profile is reused only for the same Journal
+account, platform, broker and server.
+
+When no profile matches, the report identity is recorded in the non-sensitive
+broker/server candidate queue for operator review. The import must not infer
+the timezone from the broker's country, the user's local timezone, a common
+GMT offset convention, or the legal entity name. A first-time manual
+confirmation remains a controlled fallback until the exact server has
+independently verified timezone evidence. Once confirmed and successfully
+imported, that account-scoped profile is reused on later imports.
+
 ## Scope
 
 Connect the canonical trade-import-engine MT5 Trade History XLSX adapter to the authenticated Journal API and Journal page.

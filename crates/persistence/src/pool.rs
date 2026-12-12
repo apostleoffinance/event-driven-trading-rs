@@ -109,6 +109,21 @@ fn is_complete_pre_timezone_history(
     versions == expected
 }
 
+/// Recognize the exact complete timezone-profile schema immediately before
+/// the IANA registry extension. Only the full prefix ending at 20261212000002
+/// is accepted for this forward migration.
+fn is_complete_pre_iana_timezone_history(
+    versions: &[i64],
+    current: &BTreeMap<i64, Vec<u8>>,
+) -> bool {
+    let expected = current
+        .keys()
+        .filter(|version| **version <= 20261212000002)
+        .copied()
+        .collect::<Vec<_>>();
+    versions == expected
+}
+
 /// Connect to PostgreSQL using `DATABASE_URL`.
 pub async fn connect(database_url: &str) -> PersistenceResult<PgPool> {
     let pool = PgPoolOptions::new()
@@ -301,6 +316,8 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             is_complete_pre_jimp_preview_history(&applied_versions, &current);
         let timezone_profile_predecessor =
             is_complete_pre_timezone_history(&applied_versions, &current);
+        let iana_timezone_predecessor =
+            is_complete_pre_iana_timezone_history(&applied_versions, &current);
         let current_complete = current.keys().copied().collect::<Vec<_>>();
         let recovery_history = is_known_recovery_history(&applied_versions);
         let waitlist_predecessor =
@@ -320,6 +337,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             || execution_import_predecessor
             || jimp_preview_predecessor
             || timezone_profile_predecessor
+            || iana_timezone_predecessor
             || applied_versions == current_complete
             || recovery_history;
         if !recognized {
@@ -348,7 +366,8 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || lifecycle_predecessor
                 || execution_import_predecessor
                 || jimp_preview_predecessor
-                || timezone_profile_predecessor;
+                || timezone_profile_predecessor
+                || iana_timezone_predecessor;
             let has_r3 = applied_versions == r3_complete
                 || applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
@@ -357,7 +376,8 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || lifecycle_predecessor
                 || execution_import_predecessor
                 || jimp_preview_predecessor
-                || timezone_profile_predecessor;
+                || timezone_profile_predecessor
+                || iana_timezone_predecessor;
             let has_i1 = applied_versions == i1_complete
                 || applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
@@ -366,7 +386,8 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || lifecycle_predecessor
                 || execution_import_predecessor
                 || jimp_preview_predecessor
-                || timezone_profile_predecessor;
+                || timezone_profile_predecessor
+                || iana_timezone_predecessor;
             let has_i1_hardening = applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
                 || applied_versions == workspace_m1_complete
@@ -374,13 +395,15 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || lifecycle_predecessor
                 || execution_import_predecessor
                 || jimp_preview_predecessor
-                || timezone_profile_predecessor;
+                || timezone_profile_predecessor
+                || iana_timezone_predecessor;
             validate_recognized_schema(connection, true, has_e2, has_r3, has_i1, has_i1_hardening)
                 .await?;
             if lifecycle_predecessor
                 || execution_import_predecessor
                 || jimp_preview_predecessor
                 || timezone_profile_predecessor
+                || iana_timezone_predecessor
                 || applied_versions == current_complete
             {
                 validate_waitlist_schema(connection).await?;
@@ -388,15 +411,19 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             if execution_import_predecessor
                 || jimp_preview_predecessor
                 || timezone_profile_predecessor
+                || iana_timezone_predecessor
                 || applied_versions == current_complete
             {
                 validate_journal_lifecycle_schema(connection).await?;
             }
-            if jimp_preview_predecessor || timezone_profile_predecessor || applied_versions == current_complete {
+            if jimp_preview_predecessor || timezone_profile_predecessor || iana_timezone_predecessor || applied_versions == current_complete {
                 validate_journal_execution_import_schema(connection).await?;
             }
-            if timezone_profile_predecessor || applied_versions == current_complete {
+            if timezone_profile_predecessor || iana_timezone_predecessor || applied_versions == current_complete {
                 validate_journal_import_preview_schema(connection).await?;
+            }
+            if iana_timezone_predecessor {
+                validate_pre_iana_timezone_profile_schema(connection).await?;
             }
         }
     }
@@ -707,7 +734,7 @@ async fn validate_journal_import_preview_schema(
     Ok(())
 }
 
-async fn validate_timezone_profile_schema(
+async fn validate_pre_iana_timezone_profile_schema(
     connection: &mut PgConnection,
 ) -> PersistenceResult<()> {
     let valid: bool = sqlx::query_scalar(
@@ -720,6 +747,49 @@ async fn validate_timezone_profile_schema(
                 SELECT 1 FROM information_schema.columns
                  WHERE table_schema='public' AND table_name='broker_server_timezone_profiles'
                    AND column_name='offset_transitions' AND data_type='jsonb'
+            )
+            AND EXISTS (
+                SELECT 1 FROM information_schema.columns
+                 WHERE table_schema='public' AND table_name='journal_account_timezone_profiles'
+                   AND column_name='owner_id' AND is_nullable='NO'
+            )
+            AND EXISTS (
+                SELECT 1 FROM information_schema.columns
+                 WHERE table_schema='public' AND table_name='journal_account_timezone_profiles'
+                   AND column_name='confirmed_at' AND is_nullable='NO'
+            )",
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    if !valid {
+        return Err(crate::error::PersistenceError::Other(
+            "pre-IANA timezone migration history is present but the existing broker/server or account profile schema is incomplete".into(),
+        ));
+    }
+    Ok(())
+}
+
+async fn validate_timezone_profile_schema(
+    connection: &mut PgConnection,
+) -> PersistenceResult<()> {
+    let valid: bool = sqlx::query_scalar(
+        "SELECT
+            to_regclass('public.broker_server_timezone_profiles') IS NOT NULL
+            AND to_regclass('public.broker_server_timezone_profiles_active_idx') IS NOT NULL
+            AND to_regclass('public.journal_account_timezone_profiles') IS NOT NULL
+            AND to_regclass('public.journal_account_timezone_profiles_lookup_idx') IS NOT NULL
+            AND to_regclass('public.broker_server_timezone_profile_aliases') IS NOT NULL
+            AND to_regclass('public.broker_server_timezone_profile_candidates') IS NOT NULL
+            AND to_regprocedure('public.build_broker_timezone_schedule(text,timestamp without time zone,timestamp without time zone)') IS NOT NULL
+            AND EXISTS (
+                SELECT 1 FROM information_schema.columns
+                 WHERE table_schema='public' AND table_name='broker_server_timezone_profiles'
+                   AND column_name='offset_transitions' AND data_type='jsonb'
+            )
+            AND EXISTS (
+                SELECT 1 FROM information_schema.columns
+                 WHERE table_schema='public' AND table_name='broker_server_timezone_profiles'
+                   AND column_name='iana_timezone' AND data_type='text'
             )
             AND EXISTS (
                 SELECT 1 FROM information_schema.columns
@@ -1015,7 +1085,7 @@ mod migration_history_tests {
     use super::{
         is_complete_pre_waitlist_history, is_complete_pre_lifecycle_history,
         is_complete_pre_execution_import_history, is_complete_pre_timezone_history,
-        is_known_recovery_history, KNOWN_RECOVERY_HISTORY,
+        is_complete_pre_iana_timezone_history, is_known_recovery_history, KNOWN_RECOVERY_HISTORY,
     };
     use std::collections::BTreeMap;
 
@@ -1029,6 +1099,7 @@ mod migration_history_tests {
             20261114000002, 20261115000001, 20261119000001, 20261119000002,
             20261125000001, 20261125000002, 20261127000001, 20261208000001,
             20261209000001, 20261211000001, 20261212000001, 20261212000002,
+            20261212000003,
         ]
         .into_iter()
         .map(|version| (version, Vec::new()))
@@ -1145,6 +1216,20 @@ mod migration_history_tests {
         predecessor.push(20261210000001);
         predecessor.sort_unstable();
         assert!(!is_complete_pre_execution_import_history(&predecessor, &current));
+    }
+
+    #[test]
+    fn accepts_exact_complete_pre_iana_timezone_history() {
+        let current = current_migrations();
+        let predecessor = current
+            .keys()
+            .filter(|version| **version <= 20261212000002)
+            .copied()
+            .collect::<Vec<_>>();
+        assert!(is_complete_pre_iana_timezone_history(&predecessor, &current));
+        let mut partial = predecessor.clone();
+        partial.pop();
+        assert!(!is_complete_pre_iana_timezone_history(&partial, &current));
     }
 
     #[test]
