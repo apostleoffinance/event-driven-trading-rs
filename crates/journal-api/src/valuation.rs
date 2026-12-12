@@ -27,6 +27,18 @@ pub struct FxObservation {
     pub assumed: bool,
 }
 
+/// Implementations must use an authenticated, server-side real-time or
+/// explicitly approved valuation feed. Candle history is not a valid source.
+pub trait TrustedMarkProvider: Send + Sync {
+    fn latest_mark(&self, symbol: &str) -> Option<MarkObservation>;
+}
+
+/// FX adapters must return the actual conversion direction requested and
+/// must identify assumed rates so they can be rejected for consolidated totals.
+pub trait TrustedFxProvider: Send + Sync {
+    fn conversion(&self, from: &str, to: &str) -> Option<FxObservation>;
+}
+
 #[derive(Debug, Clone)]
 pub struct InstrumentSpec {
     pub symbol: String,
@@ -101,6 +113,9 @@ pub fn evaluate_position(
     let Some(mark) = mark else { result.reason = Some("trusted_mark_unavailable".into()); return result; };
     result.mark_source = Some(mark.source.clone());
     result.marked_at = Some(mark.observed_at);
+    if !mark.currency.eq_ignore_ascii_case(&spec.quote_currency) {
+        result.reason = Some("mark_currency_mismatch".into()); return result;
+    }
     if mark.status != MarkStatus::Live {
         result.reason = Some(match mark.status { MarkStatus::Demo => "demo_mark_rejected", MarkStatus::Stale => "stale_mark", MarkStatus::Missing => "mark_missing", MarkStatus::Invalid => "invalid_mark", MarkStatus::Live => "invalid_mark" }.into());
         return result;
@@ -115,8 +130,12 @@ pub fn evaluate_position(
         "long" => Decimal::ONE, "short" => -Decimal::ONE,
         _ => { result.reason = Some("invalid_direction".into()); return result; }
     };
-    let gross = position.quantity * price * spec.multiplier;
-    let signed = gross * direction;
+    let Some(gross) = position.quantity.checked_mul(price).and_then(|value| value.checked_mul(spec.multiplier)) else {
+        result.reason = Some("exposure_overflow".into()); return result;
+    };
+    let Some(signed) = gross.checked_mul(direction) else {
+        result.reason = Some("exposure_overflow".into()); return result;
+    };
     result.signed_exposure = Some(signed.to_string());
     result.gross_exposure = Some(gross.to_string());
     if spec.quote_currency.eq_ignore_ascii_case(&currency) {
@@ -198,6 +217,34 @@ mod tests {
         let assumed=evaluate_position(&position("long"),Some(&s),Some(&m),Some(&fx),"USD",now,Duration::seconds(30));
         assert_eq!(assumed.reason.as_deref(),Some("assumed_stale_or_invalid_fx_rate"));
     }
+    #[test]
+    fn requires_valid_mark_and_matching_quote_currency() {
+        let now=Utc::now(); let s=spec("USD","1"); let mut m=mark(now);
+        m.price=None;
+        assert_eq!(evaluate_position(&position("long"),Some(&s),Some(&m),None,"USD",now,Duration::seconds(30)).reason.as_deref(),Some("invalid_mark_price"));
+        m.price=Some(Decimal::from(2000)); m.currency="EUR".into();
+        assert_eq!(evaluate_position(&position("long"),Some(&s),Some(&m),None,"USD",now,Duration::seconds(30)).reason.as_deref(),Some("mark_currency_mismatch"));
+    }
+
+    #[test]
+    fn converts_with_fresh_non_assumed_fx_only() {
+        let now=Utc::now(); let s=spec("EUR","2"); let m=mark(now);
+        let fx=FxObservation{rate:Decimal::from(2),source:"trusted-fx".into(),observed_at:now,assumed:false};
+        let value=evaluate_position(&position("long"),Some(&s),Some(&m),Some(&fx),"USD",now,Duration::seconds(30));
+        assert_eq!(value.reporting_signed_exposure.as_deref(),Some("8000"));
+        let mut stale=fx.clone(); stale.observed_at=now-Duration::seconds(60);
+        assert_eq!(evaluate_position(&position("long"),Some(&s),Some(&m),Some(&stale),"USD",now,Duration::seconds(30)).reason.as_deref(),Some("assumed_stale_or_invalid_fx_rate"));
+    }
+
+    #[test]
+    fn unsupported_instruments_and_invalid_directions_remain_unvalued() {
+        let now=Utc::now(); let s=spec("USD","1"); let m=mark(now);
+        assert_eq!(evaluate_position(&position("long"),None,Some(&m),None,"USD",now,Duration::seconds(30)).reason.as_deref(),Some("instrument_spec_missing"));
+        let mut p=position("buy");
+        assert_eq!(evaluate_position(&p,Some(&s),Some(&m),None,"USD",now,Duration::seconds(30)).reason.as_deref(),Some("invalid_direction"));
+        p.direction="long".into();
+    }
+
     #[test]
     fn partial_coverage_never_emits_portfolio_totals() {
         let now=Utc::now(); let s=spec("USD","1"); let m=mark(now);
