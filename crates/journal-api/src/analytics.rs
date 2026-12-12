@@ -274,13 +274,10 @@ pub async fn summary(
           COALESCE(t.net_pnl, t.gross_pnl + t.commission + t.swap + t.other_fees) AS net_pnl,
           t.risk_amount, t.entry_price, t.exit_price, t.stop_loss, t.take_profit,
           t.r_multiple,
-          CASE NULLIF(BTRIM(t.session), '')
-            WHEN 'London/New York overlap' THEN 'Overlap'
-            WHEN 'London / New York overlap' THEN 'Overlap'
-            WHEN 'Asia/Pacific' THEN 'Asia'
-            WHEN 'Not classified' THEN 'Unclassified'
-            ELSE COALESCE(NULLIF(BTRIM(t.session), ''), journal_classify_session(t.opened_at, COALESCE(pref.session_windows, '{"asia":{"timezone":"Asia/Tokyo","start":"09:00","end":"18:00"},"london":{"timezone":"Europe/London","start":"08:00","end":"17:00"},"new_york":{"timezone":"America/New_York","start":"08:00","end":"17:00"}}'::jsonb)))
-          END AS session,
+          COALESCE(
+            journal_normalize_session_override(t.session),
+            journal_classify_session(t.opened_at, COALESCE(pref.session_windows, '{"asia":{"timezone":"Asia/Tokyo","start":"09:00","end":"18:00"},"london":{"timezone":"Europe/London","start":"08:00","end":"17:00"},"new_york":{"timezone":"America/New_York","start":"08:00","end":"17:00"}}'::jsonb))
+          ) AS session,
           COALESCE(s.name, 'Unassigned') AS setup_name,
           t.mfe_r, t.mae_r, t.mfe_source, t.mae_source, t.mfe_precision, t.mae_precision,
           t.setup_valid, t.rules_followed, t.emotional_trade, t.mistake, t.discipline_score,
