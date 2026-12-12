@@ -80,9 +80,9 @@ pub async fn reverse_cash_entry(State(state):State<AppState>,headers:HeaderMap,P
         .bind(&claims.sub).bind(&account_id).bind(&entry_id).fetch_optional(&mut *tx).await;
     let Some((signed,currency,kind))=(match original{Ok(v)=>v,Err(_)=>return internal()}) else{return error(StatusCode::NOT_FOUND,"not_found","Original cash entry not found.")};
     if kind=="reversal"{return error(StatusCode::CONFLICT,"invalid_reversal","A reversal cannot itself be reversed.")};
-    let account=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM journal_accounts WHERE owner_id=$1 AND id=$2 AND archived=FALSE)")
-        .bind(&claims.sub).bind(&account_id).fetch_one(&mut *tx).await;
-    if !matches!(account,Ok(true)){return error(StatusCode::CONFLICT,"account_archived","Cash ledger reversal requires an active Journal account.")};
+    let account=sqlx::query_scalar::<_,bool>("SELECT NOT archived FROM journal_accounts WHERE owner_id=$1 AND id=$2 FOR UPDATE")
+        .bind(&claims.sub).bind(&account_id).fetch_optional(&mut *tx).await;
+    if !matches!(account,Ok(Some(true))){return error(StatusCode::CONFLICT,"account_archived","Cash ledger reversal requires an active Journal account.")};
     let id=uuid::Uuid::new_v4().to_string();
     let inserted=sqlx::query("INSERT INTO journal_cash_entries(id,owner_id,journal_account_id,entry_type,amount,signed_amount,currency,description,idempotency_key,reverses_entry_id) VALUES($1,$2,$3,'reversal',$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING")
         .bind(&id).bind(&claims.sub).bind(&account_id).bind(signed.abs()).bind(-signed).bind(&currency).bind(input.description.as_deref().map(str::trim)).bind(key).bind(&entry_id)
