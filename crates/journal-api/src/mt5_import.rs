@@ -758,6 +758,17 @@ mod tests {
     }
 
     #[test]
+    fn fixed_tentrade_utc_plus_three_schedule_resolves_without_dst_transitions() {
+        let schedule = OffsetSchedule {
+            base_utc_offset_minutes: 180,
+            transitions: Vec::new(),
+        };
+        let resolved = source_time("2026.12.12 12:34:56", &schedule).unwrap();
+        assert_eq!(resolved.to_rfc3339(), "2026-12-12T09:34:56+00:00");
+        assert_eq!(schedule.transitions.len(), 0);
+    }
+
+    #[test]
     fn offset_schedule_applies_historical_transition() {
         let schedule = schedule(180, "2026-10-25 03:00:00", 120);
         let before = source_time("2026.10.24 12:00:00", &schedule).unwrap();
