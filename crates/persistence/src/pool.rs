@@ -356,7 +356,8 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || waitlist_predecessor
                 || lifecycle_predecessor
                 || execution_import_predecessor
-                || jimp_preview_predecessor;
+                || jimp_preview_predecessor
+                || timezone_profile_predecessor;
             let has_i1 = applied_versions == i1_complete
                 || applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
@@ -364,7 +365,8 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || waitlist_predecessor
                 || lifecycle_predecessor
                 || execution_import_predecessor
-                || jimp_preview_predecessor;
+                || jimp_preview_predecessor
+                || timezone_profile_predecessor;
             let has_i1_hardening = applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
                 || applied_versions == workspace_m1_complete
@@ -384,6 +386,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             }
             if execution_import_predecessor
                 || jimp_preview_predecessor
+                || timezone_profile_predecessor
                 || applied_versions == current_complete
             {
                 validate_journal_lifecycle_schema(connection).await?;
@@ -391,7 +394,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             if jimp_preview_predecessor || timezone_profile_predecessor || applied_versions == current_complete {
                 validate_journal_execution_import_schema(connection).await?;
             }
-            if applied_versions == current_complete {
+            if timezone_profile_predecessor || applied_versions == current_complete {
                 validate_journal_import_preview_schema(connection).await?;
             }
         }
