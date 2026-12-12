@@ -7,7 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, Utc};
+use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -16,6 +16,8 @@ use trade_import_engine::{
     import_report, ExecutionKind, ImportPreview, Severity, TradeStatus, TradingPlatform,
     ValidationIssue, MAX_UPLOAD_BYTES,
 };
+
+use timezone_intelligence::{OffsetSchedule, OffsetTransition, TimezoneError};
 
 use crate::AppState;
 
@@ -32,7 +34,7 @@ pub struct PreviewQuery {
 pub struct ConfirmRequest {
     pub preview_id: String,
     /// Offset used before the first explicit transition.
-    pub base_utc_offset_minutes: i32,
+    pub base_utc_offset_minutes: Option<i32>,
     /// Broker-confirmed effective local server timestamps and the offset
     /// applying from each transition onward (for DST/history changes).
     #[serde(default)]
@@ -41,95 +43,16 @@ pub struct ConfirmRequest {
     pub acknowledged_warning_codes: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct OffsetTransition {
-    pub effective_at: String,
-    pub offset_minutes: i32,
-}
-
-#[derive(Debug, Clone)]
-struct OffsetSchedule {
-    base_offset_minutes: i32,
-    transitions: Vec<(NaiveDateTime, i32)>,
-}
-
-impl OffsetSchedule {
-    fn new(base_offset_minutes: i32, transitions: &[OffsetTransition]) -> Result<Self, String> {
-        if !(-720..=840).contains(&base_offset_minutes) || transitions.len() > 16 {
-            return Err("The base UTC offset or number of timezone transitions is outside the supported range.".into());
-        }
-        let mut parsed = Vec::with_capacity(transitions.len());
-        let mut previous: Option<NaiveDateTime> = None;
-        for transition in transitions {
-            if !(-720..=840).contains(&transition.offset_minutes) {
-                return Err("Every timezone transition offset must be between -720 and +840 minutes.".into());
-            }
-            let effective_at = NaiveDateTime::parse_from_str(&transition.effective_at, "%Y-%m-%d %H:%M:%S")
-                .or_else(|_| NaiveDateTime::parse_from_str(&transition.effective_at, "%Y.%m.%d %H:%M:%S"))
-                .map_err(|_| "Timezone transition timestamps must use YYYY-MM-DD HH:mm:ss.".to_owned())?;
-            if previous.is_some_and(|value| effective_at <= value) {
-                return Err("Timezone transitions must be in strictly increasing effective-time order.".into());
-            }
-            previous = Some(effective_at);
-            parsed.push((effective_at, transition.offset_minutes));
-        }
-        Ok(Self { base_offset_minutes, transitions: parsed })
-    }
-
-    fn offset_for(&self, local: NaiveDateTime) -> Result<FixedOffset, String> {
-        let mut current = self.base_offset_minutes;
-        for (effective_at, next) in &self.transitions {
-            if *next < current {
-                let repeated_minutes = current - *next;
-                let ambiguous_start = *effective_at - Duration::minutes(repeated_minutes as i64);
-                if local >= ambiguous_start && local < *effective_at {
-                    return Err(format!(
-                        "MT5 timestamp {local} falls inside a repeated server-clock interval. Add an explicit source-time correction or resolve this row before import."
-                    ));
-                }
-            } else if *next > current {
-                let missing_end = *effective_at + Duration::minutes((*next - current) as i64);
-                if local >= *effective_at && local < missing_end {
-                    return Err(format!(
-                        "MT5 timestamp {local} falls inside a skipped server-clock interval and cannot be converted safely."
-                    ));
-                }
-            }
-            if local >= *effective_at {
-                current = *next;
-            } else {
-                break;
-            }
-        }
-        FixedOffset::east_opt(current * 60)
-            .ok_or_else(|| "The selected server UTC offset is invalid.".to_owned())
-    }
-
-    fn metadata(&self) -> Value {
-        json!({
-            "base_utc_offset_minutes":self.base_offset_minutes,
-            "offset_transitions":self.transitions.iter().map(|(at,minutes)|json!({
-                "effective_at":at.format("%Y-%m-%d %H:%M:%S").to_string(),
-                "offset_minutes":minutes
-            })).collect::<Vec<_>>()
-        })
-    }
-}
-
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(json!({"error":{"code":code,"message":message}}))).into_response()
 }
 
 fn source_time(raw: &str, schedule: &OffsetSchedule) -> Result<DateTime<Utc>, String> {
-    let local = NaiveDateTime::parse_from_str(raw, "%Y.%m.%d %H:%M:%S")
-        .or_else(|_| NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S"))
-        .map_err(|_| format!("Unsupported MT5 timestamp: {raw}"))?;
-    let offset = schedule.offset_for(local)?;
-    local
-        .and_local_timezone(offset)
-        .single()
-        .map(|value| value.with_timezone(&Utc))
-        .ok_or_else(|| format!("Could not resolve MT5 timestamp: {raw}"))
+    schedule.resolve(raw).map(|resolved| resolved.utc).map_err(|error| match error {
+        TimezoneError::AmbiguousLocalTime => format!("MT5 timestamp {raw} is ambiguous during a repeated server-clock interval."),
+        TimezoneError::NonexistentLocalTime => format!("MT5 timestamp {raw} falls in a skipped server-clock interval."),
+        other => format!("Could not resolve MT5 timestamp {raw}: {other}"),
+    })
 }
 
 fn decimal_or_zero(value: Option<Decimal>) -> Decimal {
@@ -152,7 +75,8 @@ fn source_metadata(preview: &ImportPreview, schedule: &OffsetSchedule, fee_compl
         "report_profile":preview.report_profile,
         "normalizer_version":preview.normalizer_version,
         "source_account":preview.account,
-        "server_time_offset_schedule":schedule.metadata(),
+        "server_time_offset_schedule":schedule,
+        "timezone_profile_source":profile_source,
         "source_fee_completeness":fee_completeness
     })
 }
@@ -317,10 +241,6 @@ pub async fn confirm(
     if input.preview_id.trim().is_empty() {
         return error(StatusCode::BAD_REQUEST, "invalid_confirmation", "A preview ID is required.");
     }
-    let schedule = match OffsetSchedule::new(input.base_utc_offset_minutes, &input.offset_transitions) {
-        Ok(value) => value,
-        Err(message) => return error(StatusCode::BAD_REQUEST, "invalid_server_offset_schedule", &message),
-    };
     let mut tx = match state.store.pool().begin().await {
         Ok(value) => value,
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Could not begin import transaction."),
@@ -356,6 +276,64 @@ pub async fn confirm(
     let preview: ImportPreview = match serde_json::from_value(payload.0) {
         Ok(value) => value,
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "preview_corrupt", "The staged preview could not be decoded."),
+    };
+
+    let broker_key = preview.account.company.as_deref().unwrap_or("").trim().to_lowercase();
+    let server_key = preview.account.broker_server.as_deref().unwrap_or("").trim().to_lowercase();
+    let mut profile_source = "user_confirmed".to_owned();
+    let mut catalog_profile_id: Option<String> = None;
+    let mut catalog_profile_version: Option<i32> = None;
+    let schedule = if let Some(base_offset) = input.base_utc_offset_minutes {
+        let value = OffsetSchedule { base_utc_offset_minutes: base_offset, transitions: input.offset_transitions.clone() };
+        if let Err(message) = value.validate() {
+            return error(StatusCode::BAD_REQUEST, "invalid_server_offset_schedule", &message.to_string());
+        }
+        value
+    } else {
+        if broker_key.is_empty() || server_key.is_empty() {
+            return error(StatusCode::UNPROCESSABLE_ENTITY, "timezone_profile_unavailable", "The report does not identify an exact broker and MT5 server. Supply a verified timezone schedule before importing.");
+        }
+        let catalog = sqlx::query_as::<_, (String, i32, sqlx::types::Json<Value>, i32)>(
+            "SELECT id,base_utc_offset_minutes,offset_transitions,profile_version FROM broker_server_timezone_profiles WHERE platform='mt5' AND broker_key=$1 AND server_key=$2 AND verification_status='verified' AND active=TRUE ORDER BY profile_version DESC LIMIT 1"
+        ).bind(&broker_key).bind(&server_key).fetch_optional(&mut *tx).await;
+        match catalog {
+            Ok(Some((id, base, transitions, version))) => {
+                let parsed: Vec<OffsetTransition> = match serde_json::from_value(transitions.0) {
+                    Ok(value) => value,
+                    Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_invalid", "The verified broker timezone profile is malformed."),
+                };
+                let value = OffsetSchedule { base_utc_offset_minutes: base, transitions: parsed };
+                if let Err(message) = value.validate() {
+                    return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_invalid", &message.to_string());
+                }
+                profile_source = "catalog_verified".into();
+                catalog_profile_id = Some(id);
+                catalog_profile_version = Some(version);
+                value
+            }
+            Ok(None) => {
+                let saved = sqlx::query_as::<_, (i32, sqlx::types::Json<Value>)>(
+                    "SELECT base_utc_offset_minutes,offset_transitions FROM journal_account_timezone_profiles WHERE owner_id=$1 AND journal_account_id=$2 AND platform='mt5' AND broker_key=$3 AND server_key=$4"
+                ).bind(&claims.sub).bind(&journal_account_id).bind(&broker_key).bind(&server_key).fetch_optional(&mut *tx).await;
+                match saved {
+                    Ok(Some((base, transitions))) => {
+                        let parsed: Vec<OffsetTransition> = match serde_json::from_value(transitions.0) {
+                            Ok(value) => value,
+                            Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_invalid", "The saved account timezone profile is malformed."),
+                        };
+                        let value = OffsetSchedule { base_utc_offset_minutes: base, transitions: parsed };
+                        if let Err(message) = value.validate() {
+                            return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_invalid", &message.to_string());
+                        }
+                        profile_source = "user_confirmed".into();
+                        value
+                    }
+                    Ok(None) => return error(StatusCode::UNPROCESSABLE_ENTITY, "timezone_profile_unavailable", "No verified historical timezone profile is available for this broker/server. Supply the offset schedule once to save it for future imports."),
+                    Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_lookup_failed", "Could not load the saved timezone profile."),
+                }
+            }
+            Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_lookup_failed", "Could not load the broker timezone registry."),
+        }
     };
 
     if preview.issues.iter().any(|issue| issue.severity == Severity::Error) {
@@ -519,6 +497,30 @@ pub async fn confirm(
             Ok(value) if value.rows_affected()==1 => executions_imported+=1,
             Ok(_) => executions_skipped+=1,
             Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR,"execution_persist_failed","An execution could not be persisted; the transaction was not committed."),
+        }
+    }
+
+    if !broker_key.is_empty() && !server_key.is_empty() {
+        let transitions = serde_json::to_value(&schedule.transitions).unwrap_or_else(|_| json!([]));
+        if sqlx::query(
+            r#"INSERT INTO journal_account_timezone_profiles
+               (owner_id,journal_account_id,platform,broker_key,server_key,broker_display,server_display,
+                base_utc_offset_minutes,offset_transitions,profile_source,catalog_profile_id,catalog_profile_version,
+                evidence_reference,verified_at,updated_at)
+               VALUES($1,$2,'mt5',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW(),NOW())
+               ON CONFLICT(owner_id,journal_account_id,platform,broker_key,server_key)
+               DO UPDATE SET broker_display=EXCLUDED.broker_display,server_display=EXCLUDED.server_display,
+                 base_utc_offset_minutes=EXCLUDED.base_utc_offset_minutes,offset_transitions=EXCLUDED.offset_transitions,
+                 profile_source=EXCLUDED.profile_source,catalog_profile_id=EXCLUDED.catalog_profile_id,
+                 catalog_profile_version=EXCLUDED.catalog_profile_version,evidence_reference=EXCLUDED.evidence_reference,
+                 verified_at=NOW(),updated_at=NOW()"#
+        )
+        .bind(&claims.sub).bind(&journal_account_id).bind(&broker_key).bind(&server_key)
+        .bind(&preview.account.company).bind(&preview.account.broker_server)
+        .bind(schedule.base_utc_offset_minutes).bind(sqlx::types::Json(transitions))
+        .bind(&profile_source).bind(&catalog_profile_id).bind(catalog_profile_version)
+        .bind(Option::<String>::None).execute(&mut *tx).await.is_err() {
+            return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_persist_failed", "The timezone profile could not be saved; the import was not committed.");
         }
     }
 
