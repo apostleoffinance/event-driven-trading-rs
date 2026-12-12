@@ -541,14 +541,14 @@ pub async fn confirm(
             r#"INSERT INTO journal_account_timezone_profiles
                (owner_id,journal_account_id,platform,broker_key,server_key,broker_display,server_display,
                 base_utc_offset_minutes,offset_transitions,profile_source,catalog_profile_id,catalog_profile_version,
-                evidence_reference,verified_at,updated_at)
+                evidence_reference,confirmed_at,updated_at)
                VALUES($1,$2,'mt5',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW(),NOW())
                ON CONFLICT(owner_id,journal_account_id,platform,broker_key,server_key)
                DO UPDATE SET broker_display=EXCLUDED.broker_display,server_display=EXCLUDED.server_display,
                  base_utc_offset_minutes=EXCLUDED.base_utc_offset_minutes,offset_transitions=EXCLUDED.offset_transitions,
                  profile_source=EXCLUDED.profile_source,catalog_profile_id=EXCLUDED.catalog_profile_id,
                  catalog_profile_version=EXCLUDED.catalog_profile_version,evidence_reference=EXCLUDED.evidence_reference,
-                 verified_at=NOW(),updated_at=NOW()"#
+                 confirmed_at=NOW(),updated_at=NOW()"#
         )
         .bind(&claims.sub).bind(&journal_account_id).bind(&broker_key).bind(&server_key)
         .bind(&preview.account.company).bind(&preview.account.broker_server)
