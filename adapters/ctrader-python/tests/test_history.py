@@ -19,7 +19,7 @@ def test_normalizes_entry_deal_to_journal_execution_contract():
     rows = normalize_deals([deal], {7: "EURUSD"}, 2)
     assert len(rows) == 1
     row = rows[0]
-    assert row["source_system"] if "source_system" in row else "ctrader"
+    assert row["source_metadata"]["provider"] == "ctrader"
     assert row["source_execution_id"] == "101"
     assert row["source_position_id"] == "55"
     assert row["execution_type"] == "entry"
