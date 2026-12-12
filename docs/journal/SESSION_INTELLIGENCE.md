@@ -20,7 +20,7 @@ Classify trades from the UTC entry instant rather than relying on whether an imp
 | New York | `America/New_York` | 08:00 | 17:00 |
 | Overlap | Calculated | London and New York are both open | |
 
-The overlap is calculated as the intersection of the configured London and New York windows. It takes precedence over the individual London and New York labels. If no configured window is open, the result is `Unclassified`.
+The `Overlap` category is calculated whenever two or more configured market windows are simultaneously open (including Asia/London and London/New York). It takes precedence over individual session labels. If no configured window is open, the result is `Unclassified`.
 
 All windows use same-day `HH:MM` intervals with open earlier than close. The API validates IANA timezone identifiers against the PostgreSQL timezone database. PostgreSQL's IANA tzdata applies historical and future daylight-saving transitions, including the weeks when US and UK clocks change on different dates.
 
@@ -36,7 +36,7 @@ All windows use same-day `HH:MM` intervals with open earlier than close. The API
 
 - `GET /api/v1/journal/analytics/session-preferences` initializes and returns the authenticated owner's settings.
 - `PUT /api/v1/journal/analytics/session-preferences` validates and saves the reporting timezone and the three configurable market windows.
-- `GET /api/v1/journal/analytics/summary` uses manual overrides when present and otherwise derives the session from the UTC entry instant.
+- `GET /api/v1/journal/analytics/summary` uses manual overrides when present and otherwise derives the session from the UTC entry instant.\n- Journal trade list/detail responses include `session` (effective classification) and `session_override` (the stored manual/source override).\n- Hourly performance is available as `by_hour_local` in the configured reporting timezone; the legacy `by_hour_utc` series remains for compatibility.
 
 ## Verification
 
