@@ -67,3 +67,33 @@ def test_ignores_non_filled_deals():
         executionPrice=1.23456, tradeSide=1, moneyDigits=2, commission=-25,
     )
     assert normalize_deals([rejected], {7: "EURUSD"}, 2) == []
+
+from ctrader_adapter.journal_import import execution_import_request
+
+
+def test_journal_bridge_rejects_incomplete_or_wrong_account_history():
+    event = {
+        "event_type": "journal.execution_history", "provider": "ctrader",
+        "environment": "demo", "read_only": True, "account_id": "123",
+        "payload": {"complete": False, "has_more": True, "executions": []},
+    }
+    with pytest.raises(ValueError, match="incomplete"):
+        execution_import_request("journal-1", event, 123)
+    event["payload"] = {"complete": True, "has_more": False, "executions": [{"source_execution_id": "1"}]}
+    with pytest.raises(ValueError, match="matching"):
+        execution_import_request("journal-1", {**event, "account_id": "456"}, 123)
+
+
+def test_journal_bridge_builds_existing_execution_import_contract():
+    executions = [{"source_execution_id": "1", "source_position_id": "9"}]
+    event = {
+        "event_type": "journal.execution_history", "provider": "ctrader",
+        "environment": "demo", "read_only": True, "account_id": "123",
+        "payload": {"complete": True, "has_more": False, "executions": executions},
+    }
+    body = execution_import_request("journal-1", event, 123)
+    assert body == {
+        "journal_account_id": "journal-1",
+        "source_system": "ctrader",
+        "executions": executions,
+    }
