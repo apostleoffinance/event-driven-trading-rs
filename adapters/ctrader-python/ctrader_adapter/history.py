@@ -64,7 +64,11 @@ def normalize_deals(
         if price is None or Decimal(str(price)) <= 0:
             raise ValueError(f"cTrader deal {deal_id} has no valid execution price")
 
-        digits = int(getattr(deal, "moneyDigits", account_money_digits))
+        digits = (
+            int(getattr(deal, "moneyDigits"))
+            if _has_field(deal, "moneyDigits")
+            else int(account_money_digits)
+        )
         close_detail_present = _has_field(deal, "closePositionDetail")
         close_detail = getattr(deal, "closePositionDetail", None) if close_detail_present else None
         is_exit = close_detail_present
