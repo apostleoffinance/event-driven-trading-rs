@@ -354,8 +354,8 @@ pub async fn link_trading_account(
     }
 }
 
-/// Journal-only portfolio values remain separate from broker-reported equity.
-/// Accounts linked to execution accounts are excluded to prevent double counting.
+/// Journal-ledger portfolio values include all active Journal accounts, including linked accounts.
+/// Consumers must keep these balances separate from broker-reported equity to prevent double counting.
 pub async fn journal_portfolio(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let claims = match principal(&state, &headers) {
         Ok(c) => c,
