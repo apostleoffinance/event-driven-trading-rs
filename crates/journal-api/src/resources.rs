@@ -369,6 +369,7 @@ pub async fn journal_portfolio(State(state): State<AppState>, headers: HeaderMap
             String,
             Decimal,
             Decimal,
+            Decimal,
             i64,
             Option<String>,
         ),
@@ -376,6 +377,7 @@ pub async fn journal_portfolio(State(state): State<AppState>, headers: HeaderMap
         r#"
         SELECT a.id,a.name,a.currency,a.initial_balance,
                COALESCE(SUM(CASE WHEN t.status='closed' THEN t.net_pnl ELSE 0 END),0) AS net_pnl,
+               COALESCE((SELECT SUM(c.signed_amount) FROM journal_cash_entries c WHERE c.owner_id=a.owner_id AND c.journal_account_id=a.id),0) AS cash_movements,
                COUNT(t.id)::BIGINT AS trade_count,a.linked_trading_account_id
         FROM journal_accounts a
         LEFT JOIN journal_trades t ON t.owner_id=a.owner_id AND t.journal_account_id=a.id
@@ -388,12 +390,13 @@ pub async fn journal_portfolio(State(state): State<AppState>, headers: HeaderMap
     .fetch_all(state.store.pool())
     .await;
     match rows {
-        Ok(rows) => Json(serde_json::json!({"data": rows.into_iter().map(|(id,name,currency,initial_balance,net_pnl,trade_count,linked_trading_account_id)| {
+        Ok(rows) => Json(serde_json::json!({"data": rows.into_iter().map(|(id,name,currency,initial_balance,net_pnl,cash_movements,trade_count,linked_trading_account_id)| {
             serde_json::json!({
                 "account_id":id,"name":name,"currency":currency,
                 "initial_balance":initial_balance.to_string(),
                 "realized_net_pnl":net_pnl.to_string(),
-                "journal_equity":(initial_balance+net_pnl).to_string(),
+                "net_cash_movements":cash_movements.to_string(),
+                "journal_equity":(initial_balance+cash_movements+net_pnl).to_string(),
                 "trade_count":trade_count,"linked_trading_account_id":linked_trading_account_id
             })
         }).collect::<Vec<_>>()})).into_response(),
