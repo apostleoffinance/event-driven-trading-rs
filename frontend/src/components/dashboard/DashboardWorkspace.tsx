@@ -211,7 +211,8 @@ export function DashboardWorkspace({
   const journalEquity = journalCurrency && journalEquityGroups.get(journalCurrency)?.complete
     ? journalEquityGroups.get(journalCurrency)!.total : null;
   const brokerEquity = selectedExecutionAccount?.equity ?? (selectedPortfolioAccount === "all" ? portfolio?.totalEquity ?? null : null);
-  const hasValidBrokerEquity = brokerEquity !== null && brokerEquity !== undefined && Number.isFinite(Number(brokerEquity));
+  const brokerEquityPresent = brokerEquity !== null && brokerEquity !== undefined && Number.isFinite(Number(brokerEquity));
+  const hasValidBrokerEquity = executionConnected && brokerEquityPresent && (Number(brokerEquity) !== 0 || journalEquity === null || journalEquity === 0);
   const displayedPortfolioEquity = hasValidBrokerEquity ? brokerEquity
     : selectedExecutionAccount ? selectedJournalAccount?.journal_equity ?? null
     : selectedPortfolioAccount === "all" ? journalEquity : null;
