@@ -298,6 +298,26 @@ mod tests {
     }
 
     #[test]
+    fn no_feed_adapter_never_fabricates_a_mark() {
+        let now=Utc::now(); let s=spec("USD","1"); let p=position("long");
+        let result=evaluate_with_providers(&p,Some(&s),&NoTrustedMarkProvider,&NoTrustedFxProvider,"USD",now,Duration::seconds(30));
+        assert_eq!(result.reason.as_deref(),Some("trusted_mark_unavailable"));
+        assert_eq!(result.reporting_signed_exposure,None);
+    }
+
+    #[test]
+    fn complete_portfolio_aggregates_signed_net_and_absolute_gross() {
+        let now=Utc::now(); let s=spec("USD","1"); let m=mark(now);
+        let long=evaluate_position(&position("long"),Some(&s),Some(&m),None,"USD",now,Duration::seconds(30));
+        let mut short_position=position("short"); short_position.id="p2".into(); short_position.quantity=Decimal::from(2);
+        let short=evaluate_position(&short_position,Some(&s),Some(&m),None,"USD",now,Duration::seconds(30));
+        let report=aggregate("USD",vec![long,short]);
+        assert!(report.coverage_complete);
+        assert_eq!(report.signed_net_exposure.as_deref(),Some("-2000"));
+        assert_eq!(report.gross_exposure.as_deref(),Some("6000"));
+    }
+
+    #[test]
     fn partial_coverage_never_emits_portfolio_totals() {
         let now=Utc::now(); let s=spec("USD","1"); let m=mark(now);
         let good=evaluate_position(&position("long"),Some(&s),Some(&m),None,"USD",now,Duration::seconds(30));
