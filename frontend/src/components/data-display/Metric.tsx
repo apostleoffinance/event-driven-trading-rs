@@ -10,6 +10,7 @@ export function Metric({
   pct,
   help,
   className,
+  signValue,
 }: {
   label: string;
   value: string;
@@ -18,12 +19,15 @@ export function Metric({
   pct?: number;
   help?: string;
   className?: string;
+  /** Raw numeric value used for sign styling when value is already formatted. */
+  signValue?: number;
 }) {
   const { mode } = usePerformanceDisplay();
   const display = Number.isFinite(Number(value)) ? formatPerformanceValue(value,"USD",mode) : value;
+  const numericSign = signValue ?? Number(value);
   const cls =
-    signed && Number(value) !== 0
-      ? Number(value) > 0
+    signed && Number.isFinite(numericSign) && numericSign !== 0
+      ? numericSign > 0
         ? "pos"
         : "neg"
       : undefined;

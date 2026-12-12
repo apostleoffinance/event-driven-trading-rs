@@ -146,11 +146,23 @@ export default function PortfolioPage() {
   }), [brokerPositions, journalOpenTrades, linkedTradingAccounts]);
   const brokerOpenPositions = brokerOnlyPositions.length;
   const totalOpenPositions = brokerOpenPositions + journalOpenTrades.length;
-  const hasBrokerEquity = brokerPortfolio !== null && amount(brokerPortfolio.totalEquity) > 0;
+  const journalPositionsCovered = journalOpenTrades.every(trade => {
+    const linkedBrokerAccount = journalAccounts.find(account => account.account_id === trade.journal_account_id)?.linked_trading_account_id;
+    if (!linkedBrokerAccount) return false;
+    return brokerPositions.some(position => {
+      if (position.accountId !== linkedBrokerAccount) return false;
+      const sameSourceId = Boolean(trade.source_trade_id && trade.source_trade_id === position.id);
+      const samePosition = trade.symbol.trim().toUpperCase() === position.instrumentId.trim().toUpperCase()
+        && trade.direction.toLowerCase() === String(position.side).toLowerCase()
+        && Math.abs(amount(trade.quantity) - amount(position.quantity)) < 0.00000001
+        && Math.abs(amount(trade.entry_price) - amount(position.entryPrice)) < 0.00000001;
+      return sameSourceId || samePosition;
+    });
+  });
+  const hasBrokerEquity = brokerPortfolio !== null;
   const useJournalFallback = !hasBrokerEquity && journalAccounts.length > 0 && singleCurrency;
   const p = brokerPortfolio ?? emptyPortfolio;
   const currency = singleCurrency ? currencies[0] : undefined;
-  const totalEquity = useJournalFallback ? journalEquity.toFixed(2) : p.totalEquity;
   const realizedPnl = useJournalFallback ? journalRealized.toFixed(2) : p.realizedPnl;
   const cumulativeReturn = useJournalFallback && journalInitial > 0 ? (journalRealized / journalInitial) * 100 : p.cumulativeReturnPct;
   const drawdown = useJournalFallback && journalCurve.length > 0 ? Math.max(...journalCurve.map((point) => point.drawdownPct)) : p.drawdownPct;
@@ -175,12 +187,13 @@ export default function PortfolioPage() {
       ) : null}
       {brokerError && !useJournalFallback ? <div className="error" role="alert">Trading portfolio unavailable: {brokerError}</div> : null}
       <div className="grid grid-kpi" style={{ marginBottom: 12 }}>
-        <GradientAccountCard eyebrow={useJournalFallback ? "JOURNAL LEDGER VIEW" : "PORTFOLIO OVERVIEW"} title={performanceMode === "currency" ? "Total equity" : "Account return"}>
-          <div className="portfolio-equity-value">{formatPerformanceValue(totalEquity,currency ?? "USD",performanceMode,{percentage:cumulativeReturn})}</div>
-          <div className="portfolio-equity-caption">{useJournalFallback ? "Journal-ledger equity · broker equity unavailable" : "Broker-reported portfolio equity"}</div>
+        <GradientAccountCard eyebrow="CONNECTED BROKER" title="Broker equity">
+          <div className="portfolio-equity-value">{hasBrokerEquity ? formatPerformanceValue(p.totalEquity,currency ?? "USD",performanceMode) : "Unavailable"}</div>
+          <div className="portfolio-equity-caption">{hasBrokerEquity ? "Broker-reported equity · independent of Journal balances" : "No broker equity snapshot is available"}</div>
         </GradientAccountCard>
-        <Metric label="REALIZED P&L" value={realizedPnl === null ? "Unknown" : formatPerformanceValue(realizedPnl,currency ?? "USD",performanceMode,{percentage:journalInitial>0?(journalRealized/journalInitial)*100:null})} signed className="portfolio-brand-card portfolio-brand-card--realized" help="The profit or loss from trades that have been closed. It does not include the changing result of open trades." />
-        <Metric label="UNREALIZED P&L" value={formatPerformanceValue(useJournalFallback ? "0" : p.unrealizedPnl,currency ?? "USD",performanceMode)} signed className="portfolio-brand-card portfolio-brand-card--unrealized" help={useJournalFallback ? "Displayed as $0.00 because broker-valued open-position P&L is not available in Journal-ledger mode; this is a placeholder, not a verified zero P&L." : "The current profit or loss on trades that are still open. This amount can change as market prices move."} />
+        <Metric label="JOURNAL EQUITY" value={singleCurrency ? formatPerformanceValue(journalEquity.toFixed(2),currency ?? "USD",performanceMode) : "Multiple currencies"} className="portfolio-brand-card" sub={singleCurrency ? "Manual Journal ledger · initial balance plus closed-trade net P&L" : "Journal balances remain separate by account currency"} />
+        <Metric label="REALIZED P&L" value={realizedPnl === null ? "Unknown" : formatPerformanceValue(realizedPnl,currency ?? "USD",performanceMode,{percentage:journalInitial>0?(journalRealized/journalInitial)*100:null})} signed signValue={realizedPnl === null ? undefined : amount(realizedPnl)} className="portfolio-brand-card portfolio-brand-card--realized" help="The profit or loss from trades that have been closed. It does not include the changing result of open trades." />
+        <Metric label="UNREALIZED P&L" value={formatPerformanceValue(useJournalFallback ? "0" : p.unrealizedPnl,currency ?? "USD",performanceMode)} signed signValue={amount(useJournalFallback ? "0" : p.unrealizedPnl)} className="portfolio-brand-card portfolio-brand-card--unrealized" help={useJournalFallback ? "Displayed as $0.00 because broker-valued open-position P&L is not available in Journal-ledger mode; this is a placeholder, not a verified zero P&L." : "The current profit or loss on trades that are still open. This amount can change as market prices move."} />
         <div className="metric panel portfolio-brand-card portfolio-brand-card--return">
           <div className="metric-label">CUMULATIVE RETURN <InfoTooltip label="Cumulative return" content="The percentage gain or loss compared with the starting balance over the selected period." /></div>
           <div className={`metric-value ${cumulativeReturn >= 0 ? "pos" : "neg"}`}>{cumulativeReturn.toFixed(2)}%</div>
@@ -211,7 +224,7 @@ export default function PortfolioPage() {
         strategies={pnlByStrategy.map(row => ({ key: row.strategyId, pnl: row.pnl }))}
         instruments={pnlByInstrument.map(row => ({ key: row.instrumentId, pnl: row.pnl }))}
         currency={currency ?? "USD"}
-        exposureAvailable={brokerPortfolio !== null && journalOpenTrades.length === 0}
+        exposureAvailable={brokerPortfolio !== null && journalPositionsCovered}
         openPositions={totalOpenPositions}
         brokerOpenPositions={brokerOpenPositions}
         journalOpenPositions={journalOpenTrades.length}
