@@ -45,6 +45,10 @@ async fn cash_movements_are_idempotent_owner_scoped_and_append_only(pool: PgPool
 async fn instrument_specs_are_versioned_and_only_one_version_is_active(pool: PgPool) {
     sqlx::query("INSERT INTO journal_instrument_specs(symbol,asset_class,version,quantity_unit,contract_multiplier,quote_currency,valuation_formula,active) VALUES ('TESTFX','forex',1,'base_units',1,'USD','quantity_times_price_times_multiplier',FALSE),('TESTFX','forex',2,'base_units',1,'USD','quantity_times_price_times_multiplier',TRUE)")
         .execute(&pool).await.expect("instrument versions insert");
+    // Broker-specific contract definitions can coexist for the same symbol.
+    sqlx::query("INSERT INTO journal_instrument_specs(symbol,venue_key,asset_class,version,quantity_unit,contract_multiplier,quote_currency,valuation_formula,active) VALUES ('TESTFX','BrokerA','forex',1,'lots',100000,'USD','quantity_times_price_times_multiplier',TRUE)")
+        .execute(&pool).await.expect("venue-specific instrument spec insert");
+
     let duplicate_active = sqlx::query("INSERT INTO journal_instrument_specs(symbol,asset_class,version,quantity_unit,contract_multiplier,quote_currency,valuation_formula,active) VALUES ('TESTFX','forex',3,'base_units',1,'USD','quantity_times_price_times_multiplier',TRUE)")
         .execute(&pool).await;
     assert!(duplicate_active.is_err(), "only one active specification per symbol is allowed");
