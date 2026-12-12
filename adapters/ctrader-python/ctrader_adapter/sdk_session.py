@@ -294,6 +294,9 @@ class DemoReadOnlySession:
             except (TypeError, ValueError):
                 self._history_error("history_normalization_failed")
                 return
+            if len(executions) > 10000:
+                self._history_error("history_exceeds_journal_import_limit")
+                return
             self._history_current_window = None
             self._history_deals = {}
             self._on_message(event_envelope(
