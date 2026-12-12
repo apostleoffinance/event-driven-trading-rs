@@ -140,30 +140,20 @@ export default function PortfolioPage() {
   const brokerOnlyPositions = useMemo(() => brokerPositions.filter(position => {
     const journalAccountId = linkedTradingAccounts.get(position.accountId);
     if (!journalAccountId) return true;
-    return !journalOpenTrades.some(trade => {
-      if (trade.journal_account_id !== journalAccountId) return false;
-      const sameSourceId = Boolean(trade.source_trade_id && trade.source_trade_id === position.id);
-      const samePosition = trade.symbol.trim().toUpperCase() === position.instrumentId.trim().toUpperCase()
-        && trade.direction.toLowerCase() === position.side.toLowerCase()
-        && Math.abs(amount(trade.quantity) - amount(position.quantity)) < 0.00000001
-        && Math.abs(amount(trade.entry_price) - amount(position.entryPrice)) < 0.00000001;
-      return sameSourceId || samePosition;
-    });
+    return !journalOpenTrades.some(trade =>
+      trade.journal_account_id === journalAccountId
+      && Boolean(trade.source_trade_id && trade.source_trade_id === position.id)
+    );
   }), [brokerPositions, journalOpenTrades, linkedTradingAccounts]);
   const brokerOpenPositions = brokerOnlyPositions.length;
   const totalOpenPositions = brokerOpenPositions + journalOpenTrades.length;
   const journalPositionsCovered = journalOpenTrades.every(trade => {
     const linkedBrokerAccount = journalAccounts.find(account => account.account_id === trade.journal_account_id)?.linked_trading_account_id;
     if (!linkedBrokerAccount) return false;
-    return brokerPositions.some(position => {
-      if (position.accountId !== linkedBrokerAccount) return false;
-      const sameSourceId = Boolean(trade.source_trade_id && trade.source_trade_id === position.id);
-      const samePosition = trade.symbol.trim().toUpperCase() === position.instrumentId.trim().toUpperCase()
-        && trade.direction.toLowerCase() === String(position.side).toLowerCase()
-        && Math.abs(amount(trade.quantity) - amount(position.quantity)) < 0.00000001
-        && Math.abs(amount(trade.entry_price) - amount(position.entryPrice)) < 0.00000001;
-      return sameSourceId || samePosition;
-    });
+    return brokerPositions.some(position =>
+      position.accountId === linkedBrokerAccount
+      && Boolean(trade.source_trade_id && trade.source_trade_id === position.id)
+    );
   });
   const hasBrokerEquity = brokerPortfolio !== null;
   const useJournalFallback = !hasBrokerEquity && journalAccounts.length > 0 && singleCurrency && journalCurrencyComplete && journalEquity !== null;
