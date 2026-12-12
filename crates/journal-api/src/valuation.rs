@@ -39,6 +39,37 @@ pub trait TrustedFxProvider: Send + Sync {
     fn conversion(&self, from: &str, to: &str) -> Option<FxObservation>;
 }
 
+/// Explicit no-feed adapters keep the production endpoint fail-closed until
+/// a broker/market-data integration is configured for accounting-grade marks.
+pub struct NoTrustedMarkProvider;
+impl TrustedMarkProvider for NoTrustedMarkProvider {
+    fn latest_mark(&self, _symbol: &str) -> Option<MarkObservation> { None }
+}
+pub struct NoTrustedFxProvider;
+impl TrustedFxProvider for NoTrustedFxProvider {
+    fn conversion(&self, _from: &str, _to: &str) -> Option<FxObservation> { None }
+}
+
+pub fn evaluate_with_providers(
+    position: &OpenPosition,
+    spec: Option<&InstrumentSpec>,
+    marks: &dyn TrustedMarkProvider,
+    fx_rates: &dyn TrustedFxProvider,
+    reporting_currency: &str,
+    now: DateTime<Utc>,
+    max_age: Duration,
+) -> PositionValuation {
+    let mark = marks.latest_mark(&position.symbol);
+    let fx = mark.as_ref().and_then(|observation| {
+        if observation.currency.eq_ignore_ascii_case(reporting_currency) {
+            None
+        } else {
+            fx_rates.conversion(&observation.currency, reporting_currency)
+        }
+    });
+    evaluate_position(position, spec, mark.as_ref(), fx.as_ref(), reporting_currency, now, max_age)
+}
+
 #[derive(Debug, Clone)]
 pub struct InstrumentSpec {
     pub symbol: String,
