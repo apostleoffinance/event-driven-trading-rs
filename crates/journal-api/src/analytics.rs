@@ -5,10 +5,10 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveTime, Utc};
 use domain::{summarize_net_pnl, TradeAnalyticsFact, TradePsychologyFact};
 use rust_decimal::Decimal;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 
 use crate::{auth::ApiAuthError, AppState};
@@ -36,7 +36,7 @@ struct TradeFact {
     stop_loss: Option<Decimal>,
     take_profit: Option<Decimal>,
     r_multiple: Option<Decimal>,
-    session: Option<String>,
+    session: String,
     setup_name: String,
     mfe_r: Option<Decimal>,
     mae_r: Option<Decimal>,
@@ -129,13 +129,14 @@ pub async fn summary(
         SELECT t.id, t.symbol, t.direction, t.opened_at, t.closed_at,
           COALESCE(t.net_pnl, t.gross_pnl + t.commission + t.swap + t.other_fees) AS net_pnl,
           t.risk_amount, t.entry_price, t.exit_price, t.stop_loss, t.take_profit,
-          t.r_multiple, t.session, COALESCE(s.name, 'Unassigned') AS setup_name,
+          t.r_multiple, COALESCE(NULLIF(BTRIM(t.session), ''), journal_classify_session(t.opened_at, COALESCE(pref.session_windows, '{"asia":{"timezone":"Asia/Tokyo","start":"09:00","end":"18:00"},"london":{"timezone":"Europe/London","start":"08:00","end":"17:00"},"new_york":{"timezone":"America/New_York","start":"08:00","end":"17:00"}}'::jsonb))) AS session,
+          COALESCE(s.name, 'Unassigned') AS setup_name,
           t.mfe_r, t.mae_r, t.mfe_source, t.mae_source, t.mfe_precision, t.mae_precision,
           t.setup_valid, t.rules_followed, t.emotional_trade, t.mistake, t.discipline_score,
           p.emotion_before, p.emotion_during, p.emotion_after, p.confidence, p.fear, p.fomo,
           p.frustration, p.revenge_intensity, p.boredom
         FROM journal_trades t
-        LEFT JOIN journal_setups s ON s.owner_id=t.owner_id AND s.id=t.setup_id
+        LEFT JOIN journal_setups s ON s.owner_id=t.owner_id AND s.id=t.setup_id\n        LEFT JOIN journal_session_preferences pref ON pref.owner_id=t.owner_id
         LEFT JOIN journal_trade_psychology p ON p.owner_id=t.owner_id AND p.trade_id=t.id
         WHERE t.owner_id=$1 AND t.status='closed' AND t.closed_at IS NOT NULL
           AND (t.net_pnl IS NOT NULL OR t.gross_pnl IS NOT NULL)
@@ -257,7 +258,7 @@ pub async fn summary(
             .or_default()
             .push(fact.net_pnl);
         sessions
-            .entry(fact.session.clone().unwrap_or_else(|| "unspecified".into()))
+            .entry(fact.session.clone())
             .or_default()
             .push(fact.net_pnl);
         setups
@@ -284,7 +285,7 @@ pub async fn summary(
             symbol: fact.symbol.clone(),
             direction: fact.direction.clone(),
             setup: fact.setup_name.clone(),
-            session: fact.session.clone(),
+            session: Some(fact.session.clone()),
             opened_at: fact.opened_at,
             closed_at: fact.closed_at,
             net_pnl: fact.net_pnl,
@@ -357,7 +358,7 @@ pub async fn summary(
         trade_metrics.push(serde_json::json!({
             "trade_id": fact.id.clone(),
             "symbol": fact.symbol.clone(),
-            "session": fact.session.clone().unwrap_or_else(|| "unspecified".into()),
+            "session": fact.session.clone(),
             "setup": fact.setup_name.clone(),
             "setup_valid": fact.setup_valid,
             "rules_followed": fact.rules_followed,
