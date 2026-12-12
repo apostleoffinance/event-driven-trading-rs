@@ -716,10 +716,18 @@ async fn validate_timezone_profile_schema(
             AND to_regclass('public.broker_server_timezone_profiles_active_idx') IS NOT NULL
             AND to_regclass('public.journal_account_timezone_profiles') IS NOT NULL
             AND to_regclass('public.journal_account_timezone_profiles_lookup_idx') IS NOT NULL
+            AND to_regclass('public.broker_server_timezone_profile_aliases') IS NOT NULL
+            AND to_regclass('public.broker_server_timezone_profile_candidates') IS NOT NULL
+            AND to_regprocedure('public.build_broker_timezone_schedule(text,timestamp without time zone,timestamp without time zone)') IS NOT NULL
             AND EXISTS (
                 SELECT 1 FROM information_schema.columns
                  WHERE table_schema='public' AND table_name='broker_server_timezone_profiles'
                    AND column_name='offset_transitions' AND data_type='jsonb'
+            )
+            AND EXISTS (
+                SELECT 1 FROM information_schema.columns
+                 WHERE table_schema='public' AND table_name='broker_server_timezone_profiles'
+                   AND column_name='iana_timezone' AND data_type='text'
             )
             AND EXISTS (
                 SELECT 1 FROM information_schema.columns
