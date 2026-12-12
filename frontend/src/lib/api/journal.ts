@@ -23,7 +23,7 @@ export type JournalCashEntry = {
 export type JournalExposureReport = {
   reporting_currency:string; coverage_complete:boolean; valued_positions:number; unvalued_positions:number;
   signed_net_exposure:string|null; gross_exposure:string|null;
-  positions:Array<{position_id:string;symbol:string;status:"valued"|"unvalued";reason:string|null;spec_version:number|null;
+  positions:Array<{position_id:string;account_id:string;symbol:string;status:"valued"|"unvalued";reason:string|null;spec_version:number|null;asset_class:string|null;quantity_unit:string|null;base_currency:string|null;
     mark_source:string|null;marked_at:string|null;fx_source:string|null;fx_rate_at:string|null;quote_currency:string|null;signed_exposure:string|null;gross_exposure:string|null;
     reporting_currency:string;reporting_signed_exposure:string|null;reporting_gross_exposure:string|null}>;
 };
