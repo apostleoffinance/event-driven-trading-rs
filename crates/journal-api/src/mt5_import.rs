@@ -279,6 +279,38 @@ pub async fn preview(
         }
     } else { None };
 
+    if timezone_profile.is_none() {
+        if let (Some(company), Some(server)) = (
+            preview.account.company.as_deref().map(str::trim).filter(|v| !v.is_empty()),
+            preview.account.broker_server.as_deref().map(str::trim).filter(|v| !v.is_empty()),
+        ) {
+            let bounds = preview_time_bounds(&preview);
+            let earliest = bounds.map(|value| value.0);
+            let latest = bounds.map(|value| value.1);
+            let _ = sqlx::query(
+                r#"INSERT INTO broker_server_timezone_profile_candidates
+                   (platform,broker_key,server_key,display_broker,display_server,earliest_source_time,latest_source_time)
+                   VALUES('mt5',$1,$2,$3,$4,$5,$6)
+                   ON CONFLICT(platform,broker_key,server_key) DO UPDATE SET
+                     display_broker=EXCLUDED.display_broker,
+                     display_server=EXCLUDED.display_server,
+                     last_seen_at=NOW(),
+                     report_count=broker_server_timezone_profile_candidates.report_count+1,
+                     earliest_source_time=CASE
+                       WHEN EXCLUDED.earliest_source_time IS NULL THEN broker_server_timezone_profile_candidates.earliest_source_time
+                       WHEN broker_server_timezone_profile_candidates.earliest_source_time IS NULL THEN EXCLUDED.earliest_source_time
+                       ELSE LEAST(broker_server_timezone_profile_candidates.earliest_source_time,EXCLUDED.earliest_source_time) END,
+                     latest_source_time=CASE
+                       WHEN EXCLUDED.latest_source_time IS NULL THEN broker_server_timezone_profile_candidates.latest_source_time
+                       WHEN broker_server_timezone_profile_candidates.latest_source_time IS NULL THEN EXCLUDED.latest_source_time
+                       ELSE GREATEST(broker_server_timezone_profile_candidates.latest_source_time,EXCLUDED.latest_source_time) END"#
+            )
+            .bind(company.to_lowercase()).bind(server.to_lowercase())
+            .bind(company).bind(server).bind(earliest).bind(latest)
+            .execute(state.store.pool()).await;
+        }
+    }
+
     // Opportunistic cleanup: keep completed audit records, but do not retain stale
     // unconfirmed payloads indefinitely.
     let _ = sqlx::query("DELETE FROM journal_import_previews WHERE status <> 'confirmed' AND expires_at < NOW() - INTERVAL '1 day'")
