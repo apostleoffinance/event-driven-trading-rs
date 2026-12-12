@@ -451,7 +451,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || iana_timezone_predecessor
                 || tentrade_seed_predecessor
                 || financial_integrity_predecessor
-                || session_intelligence_predecessor;
+                || session_intelligence_predecessor || session_equity_predecessor;
             let has_i1 = applied_versions == i1_complete
                 || applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
@@ -516,7 +516,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             if tentrade_seed_predecessor || financial_integrity_predecessor || session_intelligence_predecessor || session_equity_predecessor {
                 validate_timezone_profile_schema(connection).await?;
             }
-            if session_intelligence_predecessor {
+            if session_intelligence_predecessor || session_equity_predecessor {
                 validate_journal_financial_schema(connection).await?;
             }
         }
