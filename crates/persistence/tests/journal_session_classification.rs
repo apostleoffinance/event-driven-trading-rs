@@ -7,12 +7,20 @@ const WINDOWS: &str = r#"{
   "new_york":{"timezone":"America/New_York","start":"08:00","end":"17:00"}
 }"#;
 
-async fn classify(pool: &PgPool, at: &str) -> Result<String, sqlx::Error> {
+async fn classify_with_windows(
+    pool: &PgPool,
+    at: &str,
+    windows: &str,
+) -> Result<String, sqlx::Error> {
     sqlx::query_scalar("SELECT journal_classify_session($1::timestamptz, $2::jsonb)")
         .bind(at)
-        .bind(WINDOWS)
+        .bind(windows)
         .fetch_one(pool)
         .await
+}
+
+async fn classify(pool: &PgPool, at: &str) -> Result<String, sqlx::Error> {
+    classify_with_windows(pool, at, WINDOWS).await
 }
 
 #[sqlx::test]
@@ -23,6 +31,17 @@ async fn classifies_market_sessions_with_iana_dst_and_fails_closed(
 
     assert_eq!(classify(&pool, "2026-01-12T02:00:00Z").await?, "Asia");
     assert_eq!(classify(&pool, "2026-01-12T09:00:00Z").await?, "London");
+
+    // Changing session rules reclassifies the same historical UTC entry instant.
+    const REVISED_WINDOWS: &str = r#"{
+      "asia":{"timezone":"Asia/Tokyo","start":"09:00","end":"18:00"},
+      "london":{"timezone":"Europe/London","start":"10:00","end":"17:00"},
+      "new_york":{"timezone":"America/New_York","start":"08:00","end":"17:00"}
+    }"#;
+    assert_eq!(
+        classify_with_windows(&pool, "2026-01-12T09:00:00Z", REVISED_WINDOWS).await?,
+        "Unclassified"
+    );
     assert_eq!(classify(&pool, "2026-01-12T14:00:00Z").await?, "Overlap");
     assert_eq!(classify(&pool, "2026-01-12T18:00:00Z").await?, "New York");
     assert_eq!(classify(&pool, "2026-01-12T23:00:00Z").await?, "Unclassified");
