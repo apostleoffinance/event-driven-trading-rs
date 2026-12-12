@@ -231,11 +231,11 @@ pub async fn preview(
                FROM broker_server_timezone_profiles p
                LEFT JOIN broker_server_timezone_profile_aliases a
                  ON a.profile_id=p.id AND a.platform=p.platform
-                AND a.broker_key=$2 AND a.server_key=$3
+                AND a.broker_key=$1 AND a.server_key=$2
                WHERE p.platform='mt5' AND p.verification_status='verified' AND p.active=TRUE
-                 AND ((p.broker_key=$2 AND p.server_key=$3) OR a.id IS NOT NULL)
+                 AND ((p.broker_key=$1 AND p.server_key=$2) OR a.id IS NOT NULL)
                ORDER BY p.profile_version DESC LIMIT 1"#
-        ).bind(&broker_key).bind(&broker_key).bind(&server_key).fetch_optional(state.store.pool()).await;
+        ).bind(&broker_key).bind(&server_key).fetch_optional(state.store.pool()).await;
         match catalog {
             Ok(Some((id, base, transitions, version, timezone))) => {
                 let schedule = if let Some(timezone) = timezone.as_deref() {
@@ -393,18 +393,32 @@ pub async fn confirm(
         value
     } else {
         if broker_key.is_empty() || server_key.is_empty() {
-            return error(StatusCode::UNPROCESSABLE_ENTITY, "timezone_profile_unavailable", "The report does not identify an exact broker and MT5 server. Supply a verified timezone schedule before importing.");
+            return error(StatusCode::UNPROCESSABLE_ENTITY, "timezone_profile_unavailable", "The report does not identify an exact broker and MT5 server. A verified broker/server profile is required for automatic resolution.");
         }
-        let catalog = sqlx::query_as::<_, (String, i32, sqlx::types::Json<Value>, i32)>(
-            "SELECT id,base_utc_offset_minutes,offset_transitions,profile_version FROM broker_server_timezone_profiles WHERE platform='mt5' AND broker_key=$1 AND server_key=$2 AND verification_status='verified' AND active=TRUE ORDER BY profile_version DESC LIMIT 1"
+        let catalog = sqlx::query_as::<_, (String, i32, sqlx::types::Json<Value>, i32, Option<String>)>(
+            r#"SELECT p.id,p.base_utc_offset_minutes,p.offset_transitions,p.profile_version,p.iana_timezone
+               FROM broker_server_timezone_profiles p
+               LEFT JOIN broker_server_timezone_profile_aliases a
+                 ON a.profile_id=p.id AND a.platform=p.platform
+                AND a.broker_key=$1 AND a.server_key=$2
+               WHERE p.platform='mt5' AND p.verification_status='verified' AND p.active=TRUE
+                 AND ((p.broker_key=$1 AND p.server_key=$2) OR a.id IS NOT NULL)
+               ORDER BY p.profile_version DESC LIMIT 1"#
         ).bind(&broker_key).bind(&server_key).fetch_optional(&mut *tx).await;
         match catalog {
-            Ok(Some((id, base, transitions, version))) => {
-                let parsed: Vec<OffsetTransition> = match serde_json::from_value(transitions.0) {
-                    Ok(value) => value,
-                    Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_invalid", "The verified broker timezone profile is malformed."),
+            Ok(Some((id, base, transitions, version, timezone))) => {
+                let value = if let Some(timezone) = timezone.as_deref() {
+                    match schedule_for_iana_timezone(state.store.pool(), timezone, &preview).await {
+                        Ok(value) => value,
+                        Err(message) => return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_resolution_failed", &message),
+                    }
+                } else {
+                    let parsed: Vec<OffsetTransition> = match serde_json::from_value(transitions.0) {
+                        Ok(value) => value,
+                        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_invalid", "The verified broker timezone profile is malformed."),
+                    };
+                    OffsetSchedule { base_utc_offset_minutes: base, transitions: parsed }
                 };
-                let value = OffsetSchedule { base_utc_offset_minutes: base, transitions: parsed };
                 if let Err(message) = value.validate() {
                     return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_invalid", &message.to_string());
                 }
@@ -430,7 +444,7 @@ pub async fn confirm(
                         profile_source = "user_confirmed".into();
                         value
                     }
-                    Ok(None) => return error(StatusCode::UNPROCESSABLE_ENTITY, "timezone_profile_unavailable", "No verified historical timezone profile is available for this broker/server. Supply the offset schedule once to save it for future imports."),
+                    Ok(None) => return error(StatusCode::UNPROCESSABLE_ENTITY, "timezone_profile_unavailable", "No verified historical timezone profile is available for this broker/server. Confirm a schedule once; EdgeNest will reuse it for this Journal account."),
                     Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_lookup_failed", "Could not load the saved timezone profile."),
                 }
             }
