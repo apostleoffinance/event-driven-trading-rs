@@ -2,12 +2,6 @@ name: Journal remediation CI
 
 on:
   pull_request:
-    paths:
-      - "crates/journal-api/**"
-      - "crates/persistence/**"
-      - "migrations/**"
-      - "frontend/**"
-      - ".github/workflows/journal-remediation.yml"
   push:
     branches: [main]
   workflow_dispatch:
