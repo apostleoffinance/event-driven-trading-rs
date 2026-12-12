@@ -60,6 +60,17 @@ def test_rejects_missing_symbol_mapping_and_duplicate_deal_identity():
         normalize_deals([deal, deal], {7: "EURUSD"}, 2)
 
 
+def test_uses_account_money_precision_when_deal_does_not_supply_money_digits():
+    deal = OptionalFields(
+        dealStatus=2, dealId=103, positionId=56, symbolId=7,
+        executionTimestamp=1_797_000_000_000, filledVolume=100,
+        executionPrice=1.2, tradeSide=1, commission=123,
+    )
+    row = normalize_deals([deal], {7: "EURUSD"}, 3)[0]
+    assert row["commission"] == "0.123"
+    assert row["source_metadata"]["money_digits"] == 3
+
+
 def test_ignores_non_filled_deals():
     rejected = OptionalFields(
         dealStatus=4, dealId=101, positionId=55, symbolId=7,
