@@ -54,7 +54,11 @@ export default function AnalyticsLabPage() {
   const [viewName, setViewName] = useState("");
   const [selectedGroup, setSelectedGroup] = useState<{kind:"symbol"|"setup"|"session"|"weekday"|"hour"|"month"|"week"|"date";key:string}|null>(null);
   const [selectedTrade, setSelectedTrade] = useState<NonNullable<JournalAnalytics["trade_metrics"]>[number] | null>(null);
-  const [userEmail, setUserEmail] = useState<string | null>(null);\n  const [sessionPreferencesDraft, setSessionPreferencesDraft] = useState<JournalSessionPreferences | null>(null);\n  const [sessionPreferencesSaving, setSessionPreferencesSaving] = useState(false);\n  const [sessionPreferencesError, setSessionPreferencesError] = useState<string | null>(null);\n  const [sessionPreferencesSaved, setSessionPreferencesSaved] = useState(false);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [sessionPreferencesDraft, setSessionPreferencesDraft] = useState<JournalSessionPreferences | null>(null);
+  const [sessionPreferencesSaving, setSessionPreferencesSaving] = useState(false);
+  const [sessionPreferencesError, setSessionPreferencesError] = useState<string | null>(null);
+  const [sessionPreferencesSaved, setSessionPreferencesSaved] = useState(false);
   const [activeTab, setActiveTab] = useState<"overview" | "performance" | "edge" | "execution" | "behaviour" | "risk" | "calendar">("overview");
   useEffect(() => {
     if (!selectedTrade) return;
