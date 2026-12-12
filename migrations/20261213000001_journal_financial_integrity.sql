@@ -27,11 +27,13 @@ CREATE TABLE IF NOT EXISTS journal_cash_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_journal_cash_entries_account_time
     ON journal_cash_entries(owner_id,journal_account_id,created_at DESC);
+
 CREATE OR REPLACE FUNCTION journal_cash_entries_immutable() RETURNS trigger AS $$
 BEGIN
     RAISE EXCEPTION 'journal cash entries are append-only; append a reversal instead';
 END;
 $$ LANGUAGE plpgsql;
+
 DROP TRIGGER IF EXISTS journal_cash_entries_no_update_delete ON journal_cash_entries;
 CREATE TRIGGER journal_cash_entries_no_update_delete
     BEFORE UPDATE OR DELETE ON journal_cash_entries
@@ -43,13 +45,14 @@ CREATE TRIGGER journal_cash_entries_no_truncate
 
 CREATE TABLE IF NOT EXISTS journal_instrument_specs (
     id BIGSERIAL PRIMARY KEY,
-    symbol TEXT NOT NULL,
+    symbol TEXT NOT NULL CHECK (length(trim(symbol)) > 0),
     venue_key TEXT NOT NULL DEFAULT '*' CHECK (length(trim(venue_key)) > 0),
     asset_class TEXT NOT NULL CHECK (asset_class IN ('forex','metal','crypto_spot','crypto_perpetual','index_cfd','other')),
     version INTEGER NOT NULL CHECK (version > 0),
-    quantity_unit TEXT NOT NULL,
+    quantity_unit TEXT NOT NULL CHECK (length(trim(quantity_unit)) > 0),
     contract_multiplier NUMERIC(38,18) NOT NULL CHECK (contract_multiplier > 0),
-    base_currency TEXT CHECK (base_currency IS NULL OR base_currency ~ '^[A-Z]{3}
+    base_currency TEXT CHECK (base_currency IS NULL OR length(trim(base_currency)) > 0),
+    quote_currency TEXT NOT NULL CHECK (quote_currency ~ '^[A-Z]{3}$'),
     valuation_formula TEXT NOT NULL CHECK (valuation_formula IN ('quantity_times_price_times_multiplier')),
     active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -57,31 +60,15 @@ CREATE TABLE IF NOT EXISTS journal_instrument_specs (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_journal_instrument_specs_active
     ON journal_instrument_specs(symbol,venue_key) WHERE active=TRUE;
-),
-    quote_currency TEXT NOT NULL CHECK (quote_currency ~ '^[A-Z]{3}
-    valuation_formula TEXT NOT NULL CHECK (valuation_formula IN ('quantity_times_price_times_multiplier')),
-    active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE(symbol,version)
-);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_journal_instrument_specs_active
-    ON journal_instrument_specs(symbol) WHERE active=TRUE;
-),
-    valuation_formula TEXT NOT NULL CHECK (valuation_formula IN ('quantity_times_price_times_multiplier')),
-    active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE(symbol,version)
-);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_journal_instrument_specs_active
-    ON journal_instrument_specs(symbol) WHERE active=TRUE;
 
 -- Instrument metadata is versioned: only the active flag may change in place.
 CREATE OR REPLACE FUNCTION journal_instrument_specs_version_guard() RETURNS trigger AS $$
 BEGIN
-    IF TG_OP = 'DELETE' OR TG_OP = 'TRUNCATE' THEN
+    IF TG_OP = 'DELETE' THEN
         RAISE EXCEPTION 'instrument specifications are versioned; insert a new version instead';
     END IF;
     IF NEW.symbol IS DISTINCT FROM OLD.symbol
+       OR NEW.venue_key IS DISTINCT FROM OLD.venue_key
        OR NEW.asset_class IS DISTINCT FROM OLD.asset_class
        OR NEW.version IS DISTINCT FROM OLD.version
        OR NEW.quantity_unit IS DISTINCT FROM OLD.quantity_unit
@@ -95,6 +82,7 @@ BEGIN
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
+
 DROP TRIGGER IF EXISTS journal_instrument_specs_version_guard ON journal_instrument_specs;
 CREATE TRIGGER journal_instrument_specs_version_guard
     BEFORE UPDATE OR DELETE ON journal_instrument_specs
