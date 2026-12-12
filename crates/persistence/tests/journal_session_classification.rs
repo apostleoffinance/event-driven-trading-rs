@@ -40,17 +40,30 @@ async fn classifies_market_sessions_with_iana_dst_and_fails_closed(pool: PgPool)
     assert_eq!(missing, "Unclassified");
 
     let invalid_zone: String = sqlx::query_scalar(
-        "SELECT journal_classify_session('2026-01-12T12:00:00Z'::timestamptz, '{\\"asia\\":{\\"timezone\\":\\"Not/AZone\\",\\"start\\":\\"09:00\\",\\"end\\":\\"18:00\\"},\\"london\\":{\\"timezone\\":\\"Europe/London\\",\\"start\\":\\"08:00\\",\\"end\\":\\"17:00\\"},\\"new_york\\":{\\"timezone\\":\\"America/New_York\\",\\"start\\":\\"08:00\\",\\"end\\":\\"17:00\\"}}'::jsonb)"
+        r#"SELECT journal_classify_session(
+            '2026-01-12T12:00:00Z'::timestamptz,
+            '{"asia":{"timezone":"Not/AZone","start":"09:00","end":"18:00"},
+              "london":{"timezone":"Europe/London","start":"08:00","end":"17:00"},
+              "new_york":{"timezone":"America/New_York","start":"08:00","end":"17:00"}}'::jsonb
+        )"#
     ).fetch_one(&pool).await?;
     assert_eq!(invalid_zone, "Unclassified");
 
     let invalid_window: String = sqlx::query_scalar(
-        "SELECT journal_classify_session('2026-01-12T12:00:00Z'::timestamptz, '{\\"asia\\":{\\"timezone\\":\\"Asia/Tokyo\\",\\"start\\":\\"18:00\\",\\"end\\":\\"09:00\\"},\\"london\\":{\\"timezone\\":\\"Europe/London\\",\\"start\\":\\"08:00\\",\\"end\\":\\"17:00\\"},\\"new_york\\":{\\"timezone\\":\\"America/New_York\\",\\"start\\":\\"08:00\\",\\"end\\":\\"17:00\\"}}'::jsonb)"
+        r#"SELECT journal_classify_session(
+            '2026-01-12T12:00:00Z'::timestamptz,
+            '{"asia":{"timezone":"Asia/Tokyo","start":"18:00","end":"09:00"},
+              "london":{"timezone":"Europe/London","start":"08:00","end":"17:00"},
+              "new_york":{"timezone":"America/New_York","start":"08:00","end":"17:00"}}'::jsonb
+        )"#
     ).fetch_one(&pool).await?;
     assert_eq!(invalid_window, "Unclassified");
 
     let malformed: String = sqlx::query_scalar(
-        "SELECT journal_classify_session('2026-01-12T12:00:00Z'::timestamptz, '{\\"asia\\":{\\"timezone\\":\\"Asia/Tokyo\\",\\"start\\":\\"invalid\\",\\"end\\":\\"18:00\\"}}'::jsonb)"
+        r#"SELECT journal_classify_session(
+            '2026-01-12T12:00:00Z'::timestamptz,
+            '{"asia":{"timezone":"Asia/Tokyo","start":"invalid","end":"18:00"}}'::jsonb
+        )"#
     ).fetch_one(&pool).await?;
     assert_eq!(malformed, "Unclassified");
 
