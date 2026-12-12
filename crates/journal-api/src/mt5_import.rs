@@ -380,7 +380,7 @@ pub async fn confirm(
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Could not begin import transaction."),
     };
     let staged = sqlx::query(
-        r#"SELECT journal_account_id,source_system,preview_payload,status,expires_at
+        r#"SELECT journal_account_id,source_system,preview_payload,status,expires_at,import_batch_id
            FROM journal_import_previews
            WHERE id=$1 AND owner_id=$2
            FOR UPDATE"#
@@ -395,6 +395,46 @@ pub async fn confirm(
     };
     let status: String = staged.get("status");
     let expires_at: DateTime<Utc> = staged.get("expires_at");
+    // A client may lose the HTTP response after PostgreSQL commits. Replaying
+    // the same confirmation must return the committed batch instead of making
+    // a successful import look like a failure.
+    if status == "confirmed" {
+        let batch_id: Option<String> = staged.get("import_batch_id");
+        let Some(batch_id) = batch_id else {
+            return error(StatusCode::INTERNAL_SERVER_ERROR, "confirmed_batch_missing", "The confirmed import has no batch reference.");
+        };
+        let batch = sqlx::query_as::<_, (i64, i64, sqlx::types::Json<Value>)>(
+            "SELECT imported_count,skipped_count,reconciliation FROM journal_import_batches WHERE owner_id=$1 AND id=$2 AND status='completed'"
+        )
+        .bind(&claims.sub)
+        .bind(&batch_id)
+        .fetch_optional(state.store.pool())
+        .await;
+        return match batch {
+            Ok(Some((imported, skipped, reconciliation))) => {
+                let value = &reconciliation.0;
+                (StatusCode::OK, Json(json!({
+                    "data": {
+                        "batch_id": batch_id,
+                        "status": "completed",
+                        "trades": {
+                            "imported": value.get("trades_imported").and_then(Value::as_i64).unwrap_or(0),
+                            "skipped": value.get("trades_skipped").and_then(Value::as_i64).unwrap_or(0)
+                        },
+                        "executions": {
+                            "imported": value.get("executions_imported").and_then(Value::as_i64).unwrap_or(0),
+                            "skipped": value.get("executions_skipped").and_then(Value::as_i64).unwrap_or(0)
+                        },
+                        "source_file_sha256": value.get("source_file_sha256").cloned().unwrap_or(Value::Null),
+                        "idempotent_replay": true,
+                        "record_counts": {"imported": imported, "skipped": skipped}
+                    }
+                }))).into_response()
+            }
+            Ok(None) => error(StatusCode::CONFLICT, "confirmed_batch_unavailable", "The original import batch is not available for replay."),
+            Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "batch_replay_lookup_failed", "Could not load the original import result.")
+        };
+    }
     if status != "pending" {
         return error(StatusCode::CONFLICT, "preview_already_used", "This import preview is no longer pending.");
     }
