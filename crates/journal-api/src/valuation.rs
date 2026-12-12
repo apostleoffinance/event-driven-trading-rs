@@ -262,7 +262,7 @@ mod tests {
     }
     #[test]
     fn rejects_assumed_fx_and_marks_missing_fx_unvalued() {
-        let now=Utc::now(); let s=spec("EUR","1"); let m=mark(now);
+        let now=Utc::now(); let s=spec("EUR","1"); let mut m=mark(now); m.currency="EUR".into();
         let missing=evaluate_position(&position("long"),Some(&s),Some(&m),None,"USD",now,Duration::seconds(30));
         assert_eq!(missing.reason.as_deref(),Some("fresh_fx_rate_unavailable"));
         let fx=FxObservation { rate:Decimal::ONE,source:"test".into(),observed_at:now,assumed:true };
@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn converts_with_fresh_non_assumed_fx_only() {
-        let now=Utc::now(); let s=spec("EUR","2"); let m=mark(now);
+        let now=Utc::now(); let s=spec("EUR","2"); let mut m=mark(now); m.currency="EUR".into();
         let fx=FxObservation{rate:Decimal::from(2),source:"trusted-fx".into(),observed_at:now,assumed:false};
         let value=evaluate_position(&position("long"),Some(&s),Some(&m),Some(&fx),"USD",now,Duration::seconds(30));
         assert_eq!(value.reporting_signed_exposure.as_deref(),Some("8000"));
