@@ -25,7 +25,7 @@ const localDate=(s?:string|null,timeZone="Africa/Lagos")=>{
  return `${p.year.toString().padStart(4,"0")}-${p.month.toString().padStart(2,"0")}-${p.day.toString().padStart(2,"0")}T${p.hour.toString().padStart(2,"0")}:${p.minute.toString().padStart(2,"0")}`;
 };
 function localDateTimeToUtc(value:string,timeZone:string) {
- const match=/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})$/.exec(value);
+ const match=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
  if(!match)throw new Error("Enter a valid trade date and time.");
  const target={year:Number(match[1]),month:Number(match[2]),day:Number(match[3]),hour:Number(match[4]),minute:Number(match[5])};
  const targetAsUtc=Date.UTC(target.year,target.month-1,target.day,target.hour,target.minute);
