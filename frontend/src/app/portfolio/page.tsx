@@ -211,7 +211,7 @@ export default function PortfolioPage() {
         strategies={pnlByStrategy.map(row => ({ key: row.strategyId, pnl: row.pnl }))}
         instruments={pnlByInstrument.map(row => ({ key: row.instrumentId, pnl: row.pnl }))}
         currency={currency ?? "USD"}
-        exposureAvailable={brokerPortfolio !== null}
+        exposureAvailable={brokerPortfolio !== null && journalOpenTrades.length === 0}
         openPositions={totalOpenPositions}
         brokerOpenPositions={brokerOpenPositions}
         journalOpenPositions={journalOpenTrades.length}
