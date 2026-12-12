@@ -404,7 +404,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             || tentrade_seed_predecessor
                 || financial_integrity_predecessor
             || session_intelligence_predecessor
-                || session_equity_predecessor
+            || session_equity_predecessor
             || applied_versions == current_complete
             || recovery_history;
         if !recognized {
@@ -476,7 +476,8 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || iana_timezone_predecessor
                 || tentrade_seed_predecessor
                 || financial_integrity_predecessor
-                || session_intelligence_predecessor;
+                || session_intelligence_predecessor
+                || session_equity_predecessor;
             validate_recognized_schema(connection, true, has_e2, has_r3, has_i1, has_i1_hardening)
                 .await?;
             if lifecycle_predecessor
