@@ -146,19 +146,23 @@ export default function PortfolioPage() {
   }), [brokerPositions, journalOpenTrades, linkedTradingAccounts]);
   const brokerOpenPositions = brokerOnlyPositions.length;
   const totalOpenPositions = brokerOpenPositions + journalOpenTrades.length;
-  const journalPositionsCovered = journalOpenTrades.every(trade => brokerPositions.some(position => {
-    const sameSourceId = Boolean(trade.source_trade_id && trade.source_trade_id === position.id);
-    const samePosition = trade.symbol.trim().toUpperCase() === position.instrumentId.trim().toUpperCase()
-      && trade.direction.toLowerCase() === String(position.side).toLowerCase()
-      && Math.abs(amount(trade.quantity) - amount(position.quantity)) < 0.00000001
-      && Math.abs(amount(trade.entry_price) - amount(position.entryPrice)) < 0.00000001;
-    return sameSourceId || samePosition;
-  }));
+  const journalPositionsCovered = journalOpenTrades.every(trade => {
+    const linkedBrokerAccount = journalAccounts.find(account => account.account_id === trade.journal_account_id)?.linked_trading_account_id;
+    if (!linkedBrokerAccount) return false;
+    return brokerPositions.some(position => {
+      if (position.accountId !== linkedBrokerAccount) return false;
+      const sameSourceId = Boolean(trade.source_trade_id && trade.source_trade_id === position.id);
+      const samePosition = trade.symbol.trim().toUpperCase() === position.instrumentId.trim().toUpperCase()
+        && trade.direction.toLowerCase() === String(position.side).toLowerCase()
+        && Math.abs(amount(trade.quantity) - amount(position.quantity)) < 0.00000001
+        && Math.abs(amount(trade.entry_price) - amount(position.entryPrice)) < 0.00000001;
+      return sameSourceId || samePosition;
+    });
+  });
   const hasBrokerEquity = brokerPortfolio !== null;
   const useJournalFallback = !hasBrokerEquity && journalAccounts.length > 0 && singleCurrency;
   const p = brokerPortfolio ?? emptyPortfolio;
   const currency = singleCurrency ? currencies[0] : undefined;
-  const totalEquity = useJournalFallback ? journalEquity.toFixed(2) : p.totalEquity;
   const realizedPnl = useJournalFallback ? journalRealized.toFixed(2) : p.realizedPnl;
   const cumulativeReturn = useJournalFallback && journalInitial > 0 ? (journalRealized / journalInitial) * 100 : p.cumulativeReturnPct;
   const drawdown = useJournalFallback && journalCurve.length > 0 ? Math.max(...journalCurve.map((point) => point.drawdownPct)) : p.drawdownPct;
