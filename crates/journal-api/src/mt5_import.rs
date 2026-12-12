@@ -75,7 +75,7 @@ fn source_metadata(preview: &ImportPreview, schedule: &OffsetSchedule, fee_compl
         "report_profile":preview.report_profile,
         "normalizer_version":preview.normalizer_version,
         "source_account":preview.account,
-        "server_time_offset_schedule":schedule,
+        "server_time_offset_schedule":&schedule,
         "timezone_profile_source":profile_source,
         "source_fee_completeness":fee_completeness
     })
@@ -178,6 +178,40 @@ pub async fn preview(
         });
     }
 
+    let timezone_profile = if let (Some(company), Some(server)) = (
+        preview.account.company.as_deref().map(str::trim).filter(|v| !v.is_empty()),
+        preview.account.broker_server.as_deref().map(str::trim).filter(|v| !v.is_empty()),
+    ) {
+        let broker_key = company.to_lowercase();
+        let server_key = server.to_lowercase();
+        let catalog = sqlx::query_as::<_, (String, i32, sqlx::types::Json<Value>, i32)>(
+            "SELECT id,base_utc_offset_minutes,offset_transitions,profile_version FROM broker_server_timezone_profiles WHERE platform='mt5' AND broker_key=$1 AND server_key=$2 AND verification_status='verified' AND active=TRUE ORDER BY profile_version DESC LIMIT 1"
+        ).bind(&broker_key).bind(&server_key).fetch_optional(state.store.pool()).await;
+        match catalog {
+            Ok(Some((id, base, transitions, version))) => Some(json!({
+                "base_utc_offset_minutes":base,
+                "offset_transitions":transitions.0,
+                "profile_source":"catalog_verified",
+                "catalog_profile_id":id,
+                "catalog_profile_version":version
+            })),
+            Ok(None) => {
+                match sqlx::query_as::<_, (i32, sqlx::types::Json<Value>, String)>(
+                    "SELECT base_utc_offset_minutes,offset_transitions,profile_source FROM journal_account_timezone_profiles WHERE owner_id=$1 AND journal_account_id=$2 AND platform='mt5' AND broker_key=$3 AND server_key=$4"
+                ).bind(&claims.sub).bind(&query.journal_account_id).bind(&broker_key).bind(&server_key).fetch_optional(state.store.pool()).await {
+                    Ok(Some((base, transitions, source))) => Some(json!({
+                        "base_utc_offset_minutes":base,
+                        "offset_transitions":transitions.0,
+                        "profile_source":source
+                    })),
+                    Ok(None) => None,
+                    Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_lookup_failed", "Could not load the saved timezone profile."),
+                }
+            }
+            Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_lookup_failed", "Could not load the broker timezone registry."),
+        }
+    } else { None };
+
     // Opportunistic cleanup: keep completed audit records, but do not retain stale
     // unconfirmed payloads indefinitely.
     let _ = sqlx::query("DELETE FROM journal_import_previews WHERE status <> 'confirmed' AND expires_at < NOW() - INTERVAL '1 day'")
@@ -222,7 +256,8 @@ pub async fn preview(
             "trades":preview.trades,
             "executions":preview.executions,
             "issues":preview.issues,
-            "account_warnings":account_warnings
+            "account_warnings":account_warnings,
+            "timezone_profile":timezone_profile
         }
     }))).into_response()
 }
