@@ -15,6 +15,12 @@ CREATE TABLE IF NOT EXISTS journal_cash_entries (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     FOREIGN KEY (owner_id,journal_account_id) REFERENCES journal_accounts(owner_id,id),
     FOREIGN KEY (owner_id,reverses_entry_id) REFERENCES journal_cash_entries(owner_id,id),
+    CHECK ((entry_type='reversal') = (reverses_entry_id IS NOT NULL)),
+    CHECK (
+        (entry_type='deposit' AND signed_amount=amount) OR
+        (entry_type='withdrawal' AND signed_amount=-amount) OR
+        (entry_type IN ('adjustment','reversal') AND ABS(signed_amount)=amount)
+    ),
     UNIQUE (owner_id,journal_account_id,idempotency_key),
     UNIQUE (owner_id,reverses_entry_id),
     UNIQUE (owner_id,id)
@@ -42,8 +48,7 @@ CREATE TABLE IF NOT EXISTS journal_instrument_specs (
     version INTEGER NOT NULL CHECK (version > 0),
     quantity_unit TEXT NOT NULL,
     contract_multiplier NUMERIC(38,18) NOT NULL CHECK (contract_multiplier > 0),
-    base_currency TEXT,
-    quote_currency TEXT NOT NULL CHECK (quote_currency ~ '^[A-Z]{3}$'),
+    base_currency TEXT CHECK (base_currency IS NULL OR base_currency ~ '^[A-Z]{3}
     valuation_formula TEXT NOT NULL CHECK (valuation_formula IN ('quantity_times_price_times_multiplier')),
     active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -51,3 +56,49 @@ CREATE TABLE IF NOT EXISTS journal_instrument_specs (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_journal_instrument_specs_active
     ON journal_instrument_specs(symbol) WHERE active=TRUE;
+),
+    quote_currency TEXT NOT NULL CHECK (quote_currency ~ '^[A-Z]{3}
+    valuation_formula TEXT NOT NULL CHECK (valuation_formula IN ('quantity_times_price_times_multiplier')),
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(symbol,version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_journal_instrument_specs_active
+    ON journal_instrument_specs(symbol) WHERE active=TRUE;
+),
+    valuation_formula TEXT NOT NULL CHECK (valuation_formula IN ('quantity_times_price_times_multiplier')),
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(symbol,version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_journal_instrument_specs_active
+    ON journal_instrument_specs(symbol) WHERE active=TRUE;
+
+-- Instrument metadata is versioned: only the active flag may change in place.
+CREATE OR REPLACE FUNCTION journal_instrument_specs_version_guard() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP = 'DELETE' OR TG_OP = 'TRUNCATE' THEN
+        RAISE EXCEPTION 'instrument specifications are versioned; insert a new version instead';
+    END IF;
+    IF NEW.symbol IS DISTINCT FROM OLD.symbol
+       OR NEW.asset_class IS DISTINCT FROM OLD.asset_class
+       OR NEW.version IS DISTINCT FROM OLD.version
+       OR NEW.quantity_unit IS DISTINCT FROM OLD.quantity_unit
+       OR NEW.contract_multiplier IS DISTINCT FROM OLD.contract_multiplier
+       OR NEW.base_currency IS DISTINCT FROM OLD.base_currency
+       OR NEW.quote_currency IS DISTINCT FROM OLD.quote_currency
+       OR NEW.valuation_formula IS DISTINCT FROM OLD.valuation_formula
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+        RAISE EXCEPTION 'instrument specification fields are immutable; insert a new version';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS journal_instrument_specs_version_guard ON journal_instrument_specs;
+CREATE TRIGGER journal_instrument_specs_version_guard
+    BEFORE UPDATE OR DELETE ON journal_instrument_specs
+    FOR EACH ROW EXECUTE FUNCTION journal_instrument_specs_version_guard();
+DROP TRIGGER IF EXISTS journal_instrument_specs_no_truncate ON journal_instrument_specs;
+CREATE TRIGGER journal_instrument_specs_no_truncate
+    BEFORE TRUNCATE ON journal_instrument_specs
+    FOR EACH STATEMENT EXECUTE FUNCTION journal_cash_entries_immutable();
