@@ -137,17 +137,25 @@ async fn with_effective_sessions(
     .bind(&ids)
     .fetch_all(pool)
     .await?;
-    let sessions = rows.into_iter().map(|row| (row.id, (row.session_override, row.effective_session))).collect::<std::collections::HashMap<_,_>>();
-    trades.into_iter().map(|trade| {
-        let (override_value, effective_value) = sessions.get(&trade.id)
-            .cloned()
-            .unwrap_or((None, "Unclassified".to_owned()));
-        let mut value = serde_json::to_value(trade)
-            .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
-        value["session_override"] = serde_json::json!(override_value);
-        value["session"] = serde_json::json!(effective_value);
-        Ok(value)
-    }).collect()
+    let sessions = rows
+        .into_iter()
+        .map(|row| (row.id, (row.session_override, row.effective_session)))
+        .collect::<std::collections::HashMap<_, _>>();
+
+    trades
+        .into_iter()
+        .map(|trade| {
+            let (override_value, effective_value) = sessions
+                .get(&trade.id)
+                .cloned()
+                .unwrap_or((None, "Unclassified".to_owned()));
+            let mut value = serde_json::to_value(trade)
+                .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+            value["session_override"] = serde_json::json!(override_value);
+            value["session"] = serde_json::json!(effective_value);
+            Ok(value)
+        })
+        .collect()
 }
 
 pub(crate) fn trade_from(owner_id: String, id: String, input: TradeWrite) -> JournalTrade {
