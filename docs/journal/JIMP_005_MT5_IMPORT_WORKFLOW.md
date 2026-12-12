@@ -12,7 +12,7 @@ This is a historical Journal import only. It does not create OMS orders, fills, 
 2. The API validates the account owner, upload size/content type, XLSX signature, workbook limits, and MT5 report profile.
 3. The engine extracts account metadata, Positions, Orders, Deals, Results, canonical trades, executions, provenance, and validation issues.
 4. The API stores the canonical preview server-side for 30 minutes. The browser receives a preview ID, summary, positions, executions, and warnings; it cannot alter the staged source facts.
-5. The user reviews the report account, destination account, trade/execution samples, warnings, and supplies a broker-confirmed timestamp offset schedule.
+5. The user reviews the report account, destination account, trade/execution samples and warnings. A matching verified or previously confirmed timezone profile is prefilled; otherwise the user supplies a broker-confirmed schedule.
 6. The user explicitly confirms. The API locks and consumes the preview and persists trades, source records, executions, and the import batch in one database transaction.
 7. Existing source identity indexes skip already-imported trades and executions. Reconfirming a consumed preview is rejected.
 
@@ -40,7 +40,7 @@ JSON body:
 ~~~json
 {
   "preview_id": "server-issued-preview-id",
-  "base_utc_offset_minutes": 180,
+  "base_utc_offset_minutes": null,
   "offset_transitions": [
     {
       "effective_at": "2026-10-25 03:00:00",
@@ -51,9 +51,9 @@ JSON body:
 }
 ~~~
 
-effective_at is a broker-server-local timestamp at which the new offset takes effect. Transitions must be chronological. The base offset applies before the first transition. Offset values are minutes east of UTC.
+When base_utc_offset_minutes is null, the API resolves the matching verified catalog profile or previously confirmed Journal-account profile. Otherwise, the supplied offset schedule is validated and used. effective_at is the broker-server-local transition boundary in the schedule contract. Transitions must be chronological. The base offset applies before the first transition. Offset values are minutes east of UTC.
 
-The API rejects timestamps inside repeated or skipped daylight-saving clock intervals because a naive MT5 wall-clock timestamp cannot uniquely identify an instant there. The API does not infer a timezone from the user's browser, the broker name, or the current date.
+The API rejects timestamps inside repeated or skipped daylight-saving clock intervals because a naive MT5 wall-clock timestamp cannot uniquely identify an instant there. The API does not infer a timezone from the user's browser or current date. It only applies an exact matching verified catalog profile or a previously user-confirmed account/server profile; it does not guess based on a broker name alone.
 
 ## Persistence and idempotency
 
@@ -68,11 +68,19 @@ The API rejects timestamps inside repeated or skipped daylight-saving clock inte
 
 Position-level commission, swap, and complete deal-fee attribution must be present before confirmation. Unknown position fees are not silently converted to zero. Execution rows retain per-field fee-known flags in source metadata because the existing execution schema uses non-null numeric fee columns.
 
-## Source timestamps
+## Source timestamps and shared timezone intelligence
 
-MT5 exports contain naive broker-server timestamps. The confirmation form therefore requires a base UTC offset and supports date-effective offset transitions. The chosen schedule is recorded in trade source metadata.
+MT5 exports contain naive broker-server timestamps. Timestamp resolution is performed by the shared timezone-intelligence crate rather than a private JIMP-only offset implementation.
 
-A fixed offset must not be used for a report spanning a server daylight-saving change. If the report contains a timestamp inside a repeated or skipped clock interval, confirmation is rejected for manual resolution rather than assigning an invented UTC instant.
+The preview identifies the report company and broker-server string and looks up, in order:
+1. an active platform-verified broker/server catalog profile;
+2. a previously user-confirmed profile scoped to the selected Journal account and exact broker/server identity.
+
+When a profile is found, the preview returns its base offset, historical transitions and provenance, and the Journal UI pre-fills the configuration. If no profile exists, the user supplies a broker-confirmed base offset and transitions. After a successful import, that schedule is saved against the Journal account and exact source identity for subsequent imports.
+
+Catalog profiles are versioned and only records marked verified and active are eligible for automatic use. Ordinary users cannot create globally verified profiles. Until the platform has a dedicated broker-registry approval authority, catalog curation is an operator-controlled database process with independently reviewed evidence. No TenTrade profile is seeded by this change.
+
+The selected schedule and its provenance are recorded in each imported trade's source metadata. A fixed offset must not be used for a report spanning a server daylight-saving change. If the report contains a timestamp inside a repeated or skipped clock interval, confirmation is rejected rather than assigning an invented UTC instant. See docs/TIMEZONE_INTELLIGENCE.md for the shared service contract, trust model and operational limits.
 
 ## Fixture evidence
 

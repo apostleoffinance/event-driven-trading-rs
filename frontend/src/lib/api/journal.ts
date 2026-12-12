@@ -40,6 +40,7 @@ export type Mt5ImportPreview = {
   executions:Array<{source_execution_id:string;source_position_id?:string|null;symbol:string;kind:"entry"|"exit";side:"long"|"short";executed_at:{raw:string};quantity:string;price:string}>;
   issues:Mt5ImportIssue[];
   account_warnings:Array<{severity:"warning";code:string;message:string}>;
+  timezone_profile?:{base_utc_offset_minutes:number;offset_transitions:Array<{effective_at:string;offset_minutes:number}>;profile_source:"catalog_verified"|"terminal_detected"|"user_confirmed";catalog_profile_id?:string;catalog_profile_version?:number}|null;
 };
 export type Mt5ImportResult = {batch_id:string;status:string;trades:{imported:number;skipped:number};executions:{imported:number;skipped:number};source_file_sha256:string};
 
@@ -191,7 +192,7 @@ export const journalApi = {
       {method:"POST",service:"journal",headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},body:input.file}
     )).data;
   },
-  async confirmMt5Import(input: {preview_id:string;base_utc_offset_minutes:number;offset_transitions:Array<{effective_at:string;offset_minutes:number}>;acknowledged_warning_codes:string[]}) {
+  async confirmMt5Import(input: {preview_id:string;base_utc_offset_minutes:number|null;offset_transitions:Array<{effective_at:string;offset_minutes:number}>;acknowledged_warning_codes:string[]}) {
     requireApiMode();
     return (await apiRequest<DataEnvelope<Mt5ImportResult>>(
       "/api/v1/journal/import/mt5/confirm",

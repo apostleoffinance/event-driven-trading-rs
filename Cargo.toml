@@ -19,6 +19,7 @@ members = [
     "crates/identity-api",
     "crates/api-gateway",
     "crates/trade-import-engine",
+    "crates/timezone-intelligence",
     "strategies/mean-reversion",
 ]
 

@@ -16,6 +16,7 @@ hmac = "0.12"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 sha2 = "0.10"
 trade-import-engine = { path = "../trade-import-engine" }
+timezone-intelligence = { path = "../timezone-intelligence" }
 url = "2"
 chrono = { workspace = true }
 domain = { path = "../domain" }
