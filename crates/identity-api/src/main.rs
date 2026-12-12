@@ -39,7 +39,6 @@ async fn main() {
         .init();
 
     let database_url = required("DATABASE_URL");
-    let migrator_database_url = required("MIGRATOR_DATABASE_URL");
     let issuer = required("EDGENEST_JWT_ISSUER");
     let audience = required("EDGENEST_JWT_AUDIENCE");
     let active_kid = required("EDGENEST_JWT_ACTIVE_KID");
@@ -82,7 +81,7 @@ async fn main() {
         .collect::<Vec<_>>();
 
     if env::var("EDGENEST_MIGRATIONS_ALREADY_APPLIED").as_deref() != Ok("true") {
-        let migrator_pool = persistence::connect(&migrator_database_url)
+        let migrator_pool = persistence::connect(&required("MIGRATOR_DATABASE_URL"))
             .await
             .unwrap_or_else(|e| {
                 eprintln!("migration database connection failed: {e}");
