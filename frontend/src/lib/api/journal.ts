@@ -1,5 +1,15 @@
 import { apiRequest, requireApiMode } from "@/lib/api/client";
 
+export type JournalSessionWindowPreference = { timezone:string; start:string; end:string };
+export type JournalSessionPreferences = {
+  display_timezone:string;
+  session_windows:{
+    asia:JournalSessionWindowPreference;
+    london:JournalSessionWindowPreference;
+    new_york:JournalSessionWindowPreference;
+  };
+};
+
 export type JournalAnalyticsSavedView = {
   id: string;
   name: string;
@@ -137,6 +147,14 @@ export const journalApi = {
   async savePsychology(tradeId: string, input: JournalPsychology) {
     requireApiMode();
     return apiRequest<DataEnvelope<{trade_id:string;saved:boolean}>>(`/api/v1/journal/trades/${encodeURIComponent(tradeId)}/psychology`, { method:"PUT", service:"journal", body:JSON.stringify(input) });
+  },
+  async getSessionPreferences() {
+    requireApiMode();
+    return (await apiRequest<DataEnvelope<JournalSessionPreferences>>("/api/v1/journal/analytics/session-preferences", {service:"journal"})).data;
+  },
+  async updateSessionPreferences(input:JournalSessionPreferences) {
+    requireApiMode();
+    return (await apiRequest<DataEnvelope<JournalSessionPreferences>>("/api/v1/journal/analytics/session-preferences", {method:"PUT",service:"journal",body:JSON.stringify(input)})).data;
   },
   async analyticsSummary(options: { journal_account_id?: string; from?: string; to?: string; symbol?: string; setup_id?: string } = {}) {
     requireApiMode();
