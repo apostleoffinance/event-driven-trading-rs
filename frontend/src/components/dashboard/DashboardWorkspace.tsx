@@ -219,6 +219,11 @@ export function DashboardWorkspace({
   const equitySource = hasValidBrokerEquity ? "broker-reported equity"
     : selectedExecutionAccount && selectedJournalAccount ? "Journal ledger equity"
     : journalEquity !== null ? "Journal ledger equity" : "Equity unavailable";
+  const displayedJournalEquity = selectedJournalAccount
+    ? selectedJournalAccount.journal_equity
+    : selectedAccount === "all" ? journalEquity : null;
+  const displayedJournalCurrency = selectedJournalAccount?.currency ?? journalCurrency;
+
   const dailyUtil = risk?.dailyLossLimitPct && risk.dailyLossLimitPct > 0 ? Math.min(100, Math.max(0, risk.dailyLossPct / risk.dailyLossLimitPct * 100)) : null;
   const drawdownUtil = risk?.maxDrawdownLimitPct && risk.maxDrawdownLimitPct > 0 ? Math.min(100, Math.max(0, risk.maxDrawdownPct / risk.maxDrawdownLimitPct * 100)) : null;
 
@@ -271,6 +276,7 @@ export function DashboardWorkspace({
 
     <section className="dashboard-kpis" aria-label="Portfolio and Journal performance summary">
       <article className="panel dashboard-kpi"><span>PORTFOLIO EQUITY</span><strong>{displayedPortfolioEquity == null ? "—" : showMoney(displayedPortfolioEquity)}</strong><small>{selectedExecutionAccount ? selectedExecutionAccount.name + " · " + equitySource : equitySource === "broker-reported equity" ? "Combined broker-reported equity" : journalCurrency ? journalCurrency + " · Journal ledger equity" : journalEquityGroups.size > 1 ? "Multiple currencies · see Portfolio for separate balances" : journalPortfolioQuery.isLoading ? "Loading Journal ledger…" : journalPortfolioQuery.isError ? "Journal equity could not be loaded" : "No complete Journal equity available"}</small></article>
+      <article className="panel dashboard-kpi"><span>JOURNAL EQUITY</span><strong>{journalPortfolioQuery.isLoading ? "…" : displayedJournalEquity == null ? (journalEquityGroups.size > 1 && selectedAccount === "all" ? "Multiple currencies" : journalPortfolioQuery.isError ? "Unavailable" : "Incomplete") : showMoney(displayedJournalEquity, displayedJournalCurrency || "USD")}</strong><small>{selectedJournalAccount ? selectedJournalAccount.name + " · opening balance + cash movements + realized P&L" : journalCurrency ? journalCurrency + " · opening balance + cash movements + realized P&L" : "Select one currency/account to view ledger equity"}</small></article>
       <article className="panel dashboard-kpi"><span>JOURNAL NET P&amp;L</span><strong className={totals.netProfit == null ? "" : totals.netProfit >= 0 ? "pos" : "neg"}>{totals.netProfit == null ? (currencies.length > 1 ? "Mixed currencies" : "—") : showMoney(totals.netProfit, commonCurrency || "USD")}</strong><small>{commonCurrency ? commonCurrency + " · realized" : "Select one currency to view monetary totals"}</small></article>
       <article className="panel dashboard-kpi"><span>CLOSED TRADES</span><strong>{totals.complete ? totals.trades.toLocaleString() : "—"}</strong><small>{totals.complete ? `${totals.wins} wins · ${totals.losses} losses · ${totals.breakeven} breakeven` : "Waiting for all selected account data"}</small></article>
       <article className="panel dashboard-kpi"><span>WIN RATE</span><strong>{totals.winRate == null ? "—" : totals.winRate.toFixed(1) + "%"}</strong><small>{totals.trades ? "Across selected Journal accounts" : "No closed trades in this period"}</small></article>
