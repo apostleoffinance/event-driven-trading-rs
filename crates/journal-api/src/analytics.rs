@@ -29,7 +29,7 @@ struct TradeFact {
     direction: String,
     opened_at: DateTime<Utc>,
     closed_at: DateTime<Utc>,
-    local_hour: String,
+    entry_hour_local: String,
     net_pnl: Decimal,
     risk_amount: Option<Decimal>,
     entry_price: Decimal,
@@ -262,7 +262,7 @@ pub async fn summary(
     let facts = sqlx::query_as::<_, TradeFact>(
         r#"
         SELECT t.id, t.symbol, t.direction, t.opened_at, t.closed_at,
-          TO_CHAR(t.closed_at AT TIME ZONE COALESCE(pref.display_timezone, 'Africa/Lagos'), 'HH24:00') AS local_hour,
+          TO_CHAR(t.opened_at AT TIME ZONE COALESCE(pref.display_timezone, 'Africa/Lagos'), 'HH24:00') AS entry_hour_local,
           COALESCE(t.net_pnl, t.gross_pnl + t.commission + t.swap + t.other_fees) AS net_pnl,
           t.risk_amount, t.entry_price, t.exit_price, t.stop_loss, t.take_profit,
           t.r_multiple,
@@ -420,7 +420,7 @@ pub async fn summary(
             .or_default()
             .push(fact.net_pnl);
         hours_local
-            .entry(fact.local_hour.clone())
+            .entry(fact.entry_hour_local.clone())
             .or_default()
             .push(fact.net_pnl);
         days.entry(fact.closed_at.format("%Y-%m-%d").to_string())
