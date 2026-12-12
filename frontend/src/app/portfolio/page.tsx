@@ -155,7 +155,9 @@ export default function PortfolioPage() {
       && Boolean(trade.source_trade_id && trade.source_trade_id === position.id)
     );
   });
-  const hasBrokerEquity = brokerPortfolio !== null && brokerPortfolio.totalEquity !== null && brokerPortfolio.totalEquity !== undefined && String(brokerPortfolio.totalEquity).trim() !== "" && Number.isFinite(Number(brokerPortfolio.totalEquity));
+  const brokerEquityValue = brokerPortfolio?.totalEquity;
+  const brokerEquityPresent = brokerEquityValue !== null && brokerEquityValue !== undefined && String(brokerEquityValue).trim() !== "" && Number.isFinite(Number(brokerEquityValue));
+  const hasBrokerEquity = brokerEquityPresent && (Number(brokerEquityValue) !== 0 || journalEquity === null || journalEquity === 0);
   const useJournalFallback = !hasBrokerEquity && journalAccounts.length > 0 && singleCurrency && journalCurrencyComplete && journalEquity !== null;
   const p = brokerPortfolio ?? emptyPortfolio;
   const currency = singleCurrency ? currencies[0] : undefined;
