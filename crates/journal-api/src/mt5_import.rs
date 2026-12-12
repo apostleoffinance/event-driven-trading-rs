@@ -7,7 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -17,7 +17,7 @@ use trade_import_engine::{
     ValidationIssue, MAX_UPLOAD_BYTES,
 };
 
-use timezone_intelligence::{OffsetSchedule, OffsetTransition, TimezoneError};
+use timezone_intelligence::{parse_local, OffsetSchedule, OffsetTransition, TimezoneError};
 
 use crate::AppState;
 
@@ -65,6 +65,48 @@ fn trade_timestamp(value: &trade_import_engine::SourceTimestamp, schedule: &Offs
 
 fn execution_timestamp(value: &trade_import_engine::SourceTimestamp, schedule: &OffsetSchedule) -> Result<DateTime<Utc>, String> {
     source_time(&value.raw, schedule)
+}
+
+fn preview_time_bounds(preview: &ImportPreview) -> Option<(NaiveDateTime, NaiveDateTime)> {
+    let values = preview.trades.iter()
+        .flat_map(|trade| {
+            std::iter::once(trade.opened_at.raw.as_str())
+                .chain(trade.closed_at.as_ref().map(|value| value.raw.as_str()))
+        })
+        .chain(preview.executions.iter().map(|execution| execution.executed_at.raw.as_str()))
+        .filter_map(parse_local)
+        .collect::<Vec<_>>();
+    let start = values.iter().min().copied()?;
+    let end = values.iter().max().copied()?;
+    Some((start, end))
+}
+
+async fn schedule_for_iana_timezone(
+    pool: &sqlx::PgPool,
+    timezone: &str,
+    preview: &ImportPreview,
+) -> Result<OffsetSchedule, String> {
+    let (start, end) = preview_time_bounds(preview)
+        .ok_or_else(|| "The report does not contain usable source timestamps.".to_owned())?;
+    let generated: sqlx::types::Json<Value> = sqlx::query_scalar(
+        "SELECT build_broker_timezone_schedule($1,$2,$3)"
+    )
+    .bind(timezone)
+    .bind(start)
+    .bind(end)
+    .fetch_one(pool)
+    .await
+    .map_err(|_| format!("Could not generate a historical timezone schedule for {timezone}."))?;
+    let base = generated.0.get("base_utc_offset_minutes")
+        .and_then(Value::as_i64)
+        .and_then(|value| i32::try_from(value).ok())
+        .ok_or_else(|| "The generated broker timezone profile has no valid base offset.".to_owned())?;
+    let transitions: Vec<OffsetTransition> = serde_json::from_value(
+        generated.0.get("offset_transitions").cloned().unwrap_or_else(|| json!([]))
+    ).map_err(|_| "The generated broker timezone transitions are malformed.".to_owned())?;
+    let schedule = OffsetSchedule { base_utc_offset_minutes: base, transitions };
+    schedule.validate().map_err(|value| value.to_string())?;
+    Ok(schedule)
 }
 
 fn source_metadata(preview: &ImportPreview, schedule: &OffsetSchedule, profile_source: &str, fee_completeness: Value) -> Value {
@@ -184,17 +226,42 @@ pub async fn preview(
     ) {
         let broker_key = company.to_lowercase();
         let server_key = server.to_lowercase();
-        let catalog = sqlx::query_as::<_, (String, i32, sqlx::types::Json<Value>, i32)>(
-            "SELECT id,base_utc_offset_minutes,offset_transitions,profile_version FROM broker_server_timezone_profiles WHERE platform='mt5' AND broker_key=$1 AND server_key=$2 AND verification_status='verified' AND active=TRUE ORDER BY profile_version DESC LIMIT 1"
-        ).bind(&broker_key).bind(&server_key).fetch_optional(state.store.pool()).await;
+        let catalog = sqlx::query_as::<_, (String, i32, sqlx::types::Json<Value>, i32, Option<String>)>(
+            r#"SELECT p.id,p.base_utc_offset_minutes,p.offset_transitions,p.profile_version,p.iana_timezone
+               FROM broker_server_timezone_profiles p
+               LEFT JOIN broker_server_timezone_profile_aliases a
+                 ON a.profile_id=p.id AND a.platform=p.platform
+                AND a.broker_key=$2 AND a.server_key=$3
+               WHERE p.platform='mt5' AND p.verification_status='verified' AND p.active=TRUE
+                 AND ((p.broker_key=$2 AND p.server_key=$3) OR a.id IS NOT NULL)
+               ORDER BY p.profile_version DESC LIMIT 1"#
+        ).bind(&broker_key).bind(&broker_key).bind(&server_key).fetch_optional(state.store.pool()).await;
         match catalog {
-            Ok(Some((id, base, transitions, version))) => Some(json!({
-                "base_utc_offset_minutes":base,
-                "offset_transitions":transitions.0,
-                "profile_source":"catalog_verified",
-                "catalog_profile_id":id,
-                "catalog_profile_version":version
-            })),
+            Ok(Some((id, base, transitions, version, timezone))) => {
+                let schedule = if let Some(timezone) = timezone.as_deref() {
+                    match schedule_for_iana_timezone(state.store.pool(), timezone, &preview).await {
+                        Ok(value) => value,
+                        Err(message) => return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_resolution_failed", &message),
+                    }
+                } else {
+                    let parsed: Vec<OffsetTransition> = match serde_json::from_value(transitions.0) {
+                        Ok(value) => value,
+                        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_invalid", "The verified broker timezone profile is malformed."),
+                    };
+                    OffsetSchedule { base_utc_offset_minutes: base, transitions: parsed }
+                };
+                if let Err(message) = schedule.validate() {
+                    return error(StatusCode::INTERNAL_SERVER_ERROR, "timezone_profile_invalid", &message.to_string());
+                }
+                Some(json!({
+                    "base_utc_offset_minutes":schedule.base_utc_offset_minutes,
+                    "offset_transitions":schedule.transitions,
+                    "profile_source":"catalog_verified",
+                    "catalog_profile_id":id,
+                    "catalog_profile_version":version,
+                    "iana_timezone":timezone
+                }))
+            }
             Ok(None) => {
                 match sqlx::query_as::<_, (i32, sqlx::types::Json<Value>, String)>(
                     "SELECT base_utc_offset_minutes,offset_transitions,profile_source FROM journal_account_timezone_profiles WHERE owner_id=$1 AND journal_account_id=$2 AND platform='mt5' AND broker_key=$3 AND server_key=$4"
