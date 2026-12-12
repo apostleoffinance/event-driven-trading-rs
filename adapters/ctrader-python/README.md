@@ -42,6 +42,43 @@ The SDK dependency family is pinned to the package's published dependency set (c
 
 The account scope is view-only. Do not request the `trading` scope for this connector.
 
+## Read-only Journal deal-history import
+
+The demo session can also retrieve historical deals through Spotware's
+`ProtoOADealListReq`. After account authorisation:
+
+1. Call `request_symbols()` and wait for the instrument catalogue.
+2. Call `request_account_snapshot()` so the adapter records the account's
+   explicit `moneyDigits` precision.
+3. Call `request_deal_history(from_ms, to_ms)` with a bounded UTC Unix-ms
+   range. Oversized ranges are recursively partitioned when Spotware reports
+   `hasMore`; the adapter emits one complete history event only after every
+   partition succeeds.
+4. Accept only a `journal.execution_history` event whose payload has
+   `complete=true`. The adapter rejects missing symbol metadata, malformed
+   identities, duplicate deal IDs and unsupported side values.
+5. Pass the event through `execution_import_request(journal_account_id, event,
+   authorised_ctid_account_id)`. Send the returned JSON with the signed-in
+   user's EdgeNest bearer token to
+   `POST /api/v1/journal/executions/import`.
+6. For each distinct `source_position_id`, call
+   `POST /api/v1/journal/executions/reconstruct` with
+   `source_system="ctrader"`. Reconstruction is transactionally locked and
+   repeat-safe; the API returns an existing linked trade on retry.
+
+The adapter uses cTrader's execution timestamp as UTC and volume in the
+protocol's hundredths-of-unit representation. Money values are scaled using
+the deal's `moneyDigits` or the authenticated account's reported precision.
+Optional fee presence is retained in `source_metadata.source_fee_fields_known`;
+unknown fees are never silently presented as complete net P&L. No FX conversion
+or contract multiplier is inferred.
+
+The current integration emits complete normalized history events to the host
+callback; the host remains responsible for securely forwarding them to the
+authenticated Journal API. OAuth token persistence and an authorised demo
+account are still required for a real broker handshake. This adapter does not
+enable live accounts or trading scope.
+
 ## Safety boundary
 
 - The transport always connects to Spotware's demo endpoint.
