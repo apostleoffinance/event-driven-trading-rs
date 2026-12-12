@@ -112,14 +112,14 @@ pub async fn exposure(State(state):State<AppState>,headers:HeaderMap)->Response{
     use crate::valuation::{aggregate,evaluate_position,OpenPosition};
     use chrono::Duration;
     let claims=match principal(&state,&headers){Ok(c)=>c,Err(e)=>return e};
-    let rows=sqlx::query_as::<_,(String,String,String,String,Decimal)>(
-        "SELECT t.id,t.journal_account_id,t.symbol,t.direction,t.quantity FROM journal_trades t JOIN journal_accounts a ON a.owner_id=t.owner_id AND a.id=t.journal_account_id WHERE t.owner_id=$1 AND t.status='open' AND a.archived=FALSE AND a.linked_trading_account_id IS NULL ORDER BY t.opened_at"
+    let rows=sqlx::query_as::<_,(String,String,String,String,String,Decimal)>(
+        "SELECT t.id,t.journal_account_id,t.symbol,t.direction,COALESCE(NULLIF(a.broker,''),'*'),t.quantity FROM journal_trades t JOIN journal_accounts a ON a.owner_id=t.owner_id AND a.id=t.journal_account_id WHERE t.owner_id=$1 AND t.status='open' AND a.archived=FALSE AND a.linked_trading_account_id IS NULL ORDER BY t.opened_at"
     ).bind(&claims.sub).fetch_all(state.store.pool()).await;
     let rows=match rows{Ok(v)=>v,Err(_)=>return internal()};
     let mut values=Vec::new();
-    for (id,account_id,symbol,direction,quantity) in rows{
-        let specrow=sqlx::query_as::<_,(i32,String,String,Decimal,String)>("SELECT version,asset_class,quantity_unit,contract_multiplier,quote_currency FROM journal_instrument_specs WHERE symbol=$1 AND active=TRUE")
-            .bind(&symbol).fetch_optional(state.store.pool()).await;
+    for (id,account_id,symbol,direction,venue_key,quantity) in rows{
+        let specrow=sqlx::query_as::<_,(i32,String,String,Decimal,String)>("SELECT version,asset_class,quantity_unit,contract_multiplier,quote_currency FROM journal_instrument_specs WHERE symbol=$1 AND venue_key IN ($2,'*') AND active=TRUE ORDER BY (venue_key=$2) DESC LIMIT 1")
+            .bind(&symbol).bind(&venue_key).fetch_optional(state.store.pool()).await;
         let spec=match specrow{Ok(Some((version,asset_class,quantity_unit,multiplier,quote_currency)))=>Some(crate::valuation::InstrumentSpec{symbol:symbol.clone(),version,asset_class,quantity_unit,multiplier,quote_currency}),Ok(None)=>None,Err(_)=>return internal()};
         let pos=OpenPosition{id,account_id,symbol,direction,quantity};
         values.push(evaluate_position(&pos,spec.as_ref(),None,None,"USD",Utc::now(),Duration::seconds(15)));
