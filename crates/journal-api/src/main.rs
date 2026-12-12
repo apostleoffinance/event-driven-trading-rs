@@ -362,7 +362,7 @@ async fn main() {
         .filter_map(|s| s.parse::<HeaderValue>().ok())
         .collect::<Vec<_>>();
 
-    if env::var("EDGENEST_MIGRATIONS_ALREADY_APPLIED").as_deref() != Ok("true") {
+    if env::var("EDGENEST_MIGRATIONS_ALREADY_APPLIED").ok().as_deref() != Some("true") {
         let migrator_pool = connect(&env_required("MIGRATOR_DATABASE_URL")).await.unwrap_or_else(|e| {
             eprintln!("migration database connection failed: {e}");
             std::process::exit(2);
