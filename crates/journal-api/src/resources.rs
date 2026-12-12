@@ -370,7 +370,7 @@ pub async fn journal_portfolio(State(state): State<AppState>, headers: HeaderMap
                COALESCE(SUM(CASE WHEN t.status='closed' AND t.pnl_currency=a.currency THEN t.net_pnl ELSE 0 END),0) AS net_pnl,
                COALESCE((SELECT SUM(c.signed_amount) FROM journal_cash_entries c WHERE c.owner_id=a.owner_id AND c.journal_account_id=a.id),0) AS cash_movements,
                COUNT(t.id)::BIGINT AS trade_count,
-               COUNT(t.id) FILTER (WHERE t.status='closed' AND t.net_pnl IS NOT NULL AND t.pnl_currency<>a.currency)::BIGINT AS unconverted_trade_count,
+               COUNT(t.id) FILTER (WHERE t.status='closed' AND (t.net_pnl IS NULL OR t.pnl_currency<>a.currency))::BIGINT AS unconverted_trade_count,
                a.linked_trading_account_id
         FROM journal_accounts a
         LEFT JOIN journal_trades t ON t.owner_id=a.owner_id AND t.journal_account_id=a.id
