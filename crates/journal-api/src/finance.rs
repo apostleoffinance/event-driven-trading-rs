@@ -84,10 +84,25 @@ pub async fn reverse_cash_entry(State(state):State<AppState>,headers:HeaderMap,P
         .bind(&claims.sub).bind(&account_id).fetch_one(&mut *tx).await;
     if !matches!(account,Ok(true)){return error(StatusCode::CONFLICT,"account_archived","Cash ledger reversal requires an active Journal account.")};
     let id=uuid::Uuid::new_v4().to_string();
-    let inserted=sqlx::query("INSERT INTO journal_cash_entries(id,owner_id,journal_account_id,entry_type,amount,signed_amount,currency,description,idempotency_key,reverses_entry_id) VALUES($1,$2,$3,'reversal',$4,$5,$6,$7,$8,$9)")
+    let inserted=sqlx::query("INSERT INTO journal_cash_entries(id,owner_id,journal_account_id,entry_type,amount,signed_amount,currency,description,idempotency_key,reverses_entry_id) VALUES($1,$2,$3,'reversal',$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING")
         .bind(&id).bind(&claims.sub).bind(&account_id).bind(signed.abs()).bind(-signed).bind(&currency).bind(input.description.as_deref().map(str::trim)).bind(key).bind(&entry_id)
         .execute(&mut *tx).await;
-    match inserted{Ok(_)=>{},Err(sqlx::Error::Database(db)) if db.constraint()=="journal_cash_entries_owner_id_journal_account_id_idempotency_key_key"=>return error(StatusCode::CONFLICT,"idempotency_conflict","This idempotency key has already been used."),Err(_)=>return error(StatusCode::CONFLICT,"already_reversed","This cash entry may already have a reversal or the idempotency key is in use.")};
+    match inserted {
+        Ok(result) if result.rows_affected()==1 => {},
+        Ok(_) => {
+            let replay=sqlx::query_as::<_,(String,Option<String>,Decimal)>("SELECT id,reverses_entry_id,signed_amount FROM journal_cash_entries WHERE owner_id=$1 AND journal_account_id=$2 AND idempotency_key=$3")
+                .bind(&claims.sub).bind(&account_id).bind(key).fetch_optional(&mut *tx).await;
+            let _=tx.rollback().await;
+            return match replay {
+                Ok(Some((existing_id,Some(reversed_id),existing_amount))) if reversed_id==entry_id && existing_amount == -signed =>
+                    Json(serde_json::json!({"data":{"id":existing_id,"reverses_entry_id":reversed_id,"already_recorded":true}})).into_response(),
+                Ok(Some(_)) => error(StatusCode::CONFLICT,"idempotency_conflict","This idempotency key was already used for a different cash entry."),
+                Ok(None) => error(StatusCode::CONFLICT,"already_reversed","This cash entry already has a reversal."),
+                Err(_) => internal(),
+            };
+        },
+        Err(_) => return internal(),
+    };
     if tx.commit().await.is_err(){return internal()}
     (StatusCode::CREATED,Json(serde_json::json!({"data":{"id":id,"reverses_entry_id":entry_id,"signed_amount":(-signed).to_string(),"currency":currency}}))).into_response()
 }
