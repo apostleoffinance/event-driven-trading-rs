@@ -43,6 +43,7 @@ class DemoReadOnlySession:
         self._quote_subscriptions: set[int] = set()
         self._bar_subscriptions: set[tuple[int, str]] = set()
         self._limiter = None
+        self._money_digits: int | None = None
 
     def start(self) -> None:
         try:
@@ -61,6 +62,8 @@ class DemoReadOnlySession:
                 ProtoOASymbolByIdRes,
                 ProtoOASpotEvent,
                 ProtoOAGetTrendbarsRes,
+                ProtoOADealListReq,
+                ProtoOADealListRes,
                 ProtoOATraderUpdatedEvent,
                 ProtoOAAccountDisconnectEvent,
                 ProtoOAAccountsTokenInvalidatedEvent,
@@ -154,7 +157,9 @@ class DemoReadOnlySession:
                         "action_required": "refresh_token_then_reauthorize",
                     })
             elif payload_type == ProtoOATraderRes().payloadType:
-                self._emit_account_snapshot(account_snapshot(payload.trader))
+                snapshot = account_snapshot(payload.trader)
+                self._money_digits = int(snapshot["money_digits"])
+                self._emit_account_snapshot(snapshot)
             elif payload_type == ProtoOATraderUpdatedEvent().payloadType:
                 self._emit_account_snapshot(account_snapshot(payload.trader))
             elif payload_type == ProtoOASymbolsListRes().payloadType:
@@ -216,6 +221,38 @@ class DemoReadOnlySession:
                         "market.candle", self.account_id, name,
                         candle["timestamp_ms"], candle,
                     ))
+            elif payload_type == ProtoOADealListRes().payloadType:
+                if int(payload.ctidTraderAccountId) != self.account_id:
+                    self._on_message({"type": "connector.error", "code": "history_account_identity_mismatch"})
+                    return
+                if bool(getattr(payload, "hasMore", False)):
+                    self._on_message(event_envelope(
+                        "journal.execution_history", self.account_id, "ACCOUNT_HISTORY",
+                        int(time.time() * 1000), {
+                            "complete": False, "has_more": True,
+                            "returned_deals": len(payload.deal), "executions": [],
+                            "reason": "history_range_exceeds_server_page_limit; request a narrower date range",
+                        },
+                    ))
+                    return
+                if self._money_digits is None:
+                    self._on_message({"type": "connector.error", "code": "history_money_precision_unavailable"})
+                    return
+                try:
+                    from .history import normalize_deals
+                    executions = normalize_deals(payload.deal, self._symbol_names, self._money_digits)
+                except (TypeError, ValueError):
+                    self._on_message({"type": "connector.error", "code": "history_normalization_failed"})
+                    return
+                self._on_message(event_envelope(
+                    "journal.execution_history", self.account_id, "ACCOUNT_HISTORY",
+                    int(time.time() * 1000), {
+                        "complete": True, "has_more": False,
+                        "returned_deals": len(payload.deal),
+                        "normalized_executions": len(executions),
+                        "source_system": "ctrader", "executions": executions,
+                    },
+                ))
             elif payload_type == ProtoOAGetTrendbarsRes().payloadType:
                 symbol_id = int(payload.symbolId)
                 metadata = self._symbols.get(symbol_id)
@@ -303,6 +340,24 @@ class DemoReadOnlySession:
         if symbol_id <= 0 or not symbol_name.strip() or not 0 <= digits <= 12:
             raise ValueError("invalid cTrader symbol metadata")
         self._symbols[symbol_id] = (symbol_name, digits)
+
+    def request_deal_history(
+        self, from_ms: int, to_ms: int, max_rows: int = 10000
+    ) -> None:
+        """Request a bounded read-only deal-history window for Journal import.
+
+        If the API says more rows exist than maxRows, the response is marked
+        incomplete and cannot be treated as import-ready.
+        """
+        if from_ms <= 0 or to_ms <= from_ms or to_ms > 2_147_483_646_000:
+            raise ValueError("cTrader history timestamps must be a valid Unix-millisecond range")
+        if not 1 <= max_rows <= 10000:
+            raise ValueError("cTrader history max_rows must be between 1 and 10000")
+        request = self._messages["ProtoOADealListReq"]()
+        request.fromTimestamp = from_ms
+        request.toTimestamp = to_ms
+        request.maxRows = max_rows
+        self._send(request, historical=True)
 
     def request_historical_bars(
         self, symbol_id: int, period: str, from_ms: int, to_ms: int
