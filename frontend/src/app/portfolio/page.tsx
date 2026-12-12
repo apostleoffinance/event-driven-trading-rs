@@ -205,7 +205,7 @@ export default function PortfolioPage() {
           <div className="portfolio-equity-caption">{hasBrokerEquity ? "Broker-reported equity · independent of Journal balances" : "No broker equity snapshot is available"}</div>
         </GradientAccountCard>
         <Metric label="JOURNAL EQUITY" value={!singleCurrency ? "Multiple currencies" : journalEquity === null ? "Incomplete" : formatPerformanceValue(journalEquity.toFixed(2),currency ?? "USD",performanceMode)} className="portfolio-brand-card" sub={!singleCurrency ? "Journal balances remain separate by account currency" : journalEquity === null ? "At least one closed trade uses a different P&L currency; FX conversion is required before account equity can be reported." : "Manual Journal ledger · opening balance + cash movements + realized trade P&L"} />
-        <Metric label="REALIZED P&L" value={realizedPnl === null ? "Unknown" : formatPerformanceValue(realizedPnl,currency ?? "USD",performanceMode,{percentage:journalInitial>0?(journalRealized/journalInitial)*100:null})} signed signValue={realizedPnl === null ? undefined : amount(realizedPnl)} className="portfolio-brand-card portfolio-brand-card--realized" help="The profit or loss from trades that have been closed. It does not include the changing result of open trades." />
+        <Metric label="REALIZED P&L" value={realizedPnl === null ? "Unknown" : formatPerformanceValue(realizedPnl,currency ?? "USD",performanceMode,{percentage:journalRealized !== null && journalInitial>0?(journalRealized/journalInitial)*100:null})} signed signValue={realizedPnl === null ? undefined : amount(realizedPnl)} className="portfolio-brand-card portfolio-brand-card--realized" help="The profit or loss from trades that have been closed. It does not include the changing result of open trades." />
         <Metric label="UNREALIZED P&L" value={formatPerformanceValue(useJournalFallback ? "0" : p.unrealizedPnl,currency ?? "USD",performanceMode)} signed signValue={amount(useJournalFallback ? "0" : p.unrealizedPnl)} className="portfolio-brand-card portfolio-brand-card--unrealized" help={useJournalFallback ? "Displayed as $0.00 because broker-valued open-position P&L is not available in Journal-ledger mode; this is a placeholder, not a verified zero P&L." : "The current profit or loss on trades that are still open. This amount can change as market prices move."} />
         <div className="metric panel portfolio-brand-card portfolio-brand-card--return">
           <div className="metric-label">CUMULATIVE RETURN <InfoTooltip label="Cumulative return" content="The percentage gain or loss compared with the starting balance over the selected period." /></div>
@@ -224,8 +224,8 @@ export default function PortfolioPage() {
                 <tr key={account.account_id}>
                   <td>{account.name}</td><td>{account.currency}</td>
                   <td className="num">{formatPerformanceValue(account.initial_balance,account.currency,performanceMode)}</td>
-                  <td className={`num ${amount(account.realized_net_pnl) >= 0 ? "pos" : "neg"}`}>{formatPerformanceValue(account.realized_net_pnl,account.currency,performanceMode,{percentage:Number(account.initial_balance)>0?(Number(account.realized_net_pnl)/Number(account.initial_balance))*100:null})}</td>
-                  <td className="num">{formatPerformanceValue(account.journal_equity,account.currency,performanceMode)}</td>
+                  <td className={`num ${account.realized_net_pnl === null ? "" : amount(account.realized_net_pnl) >= 0 ? "pos" : "neg"}`}>{account.realized_net_pnl === null ? "Unconverted P&L" : formatPerformanceValue(account.realized_net_pnl,account.currency,performanceMode,{percentage:Number(account.initial_balance)>0?(Number(account.realized_net_pnl)/Number(account.initial_balance))*100:null})}</td>
+                  <td className="num">{account.journal_equity === null ? "Incomplete" : formatPerformanceValue(account.journal_equity,account.currency,performanceMode)}</td>
                   <td>{account.linked_trading_account_id || "Journal only"}</td><td className="num">{account.trade_count}</td>
                 </tr>
               ))}</tbody>
@@ -253,7 +253,7 @@ export default function PortfolioPage() {
         <div className="panel-title">DRAWDOWN</div>
         {equitySeries.length > 0 ? <DrawdownChart series={equitySeries} /> : <p className="metric-sub">No historical drawdown series is available yet.</p>}
       </div>
-      {journalAccounts.length > 0 && singleCurrency && useJournalFallback ? (
+      {journalAccounts.length > 0 && singleCurrency && useJournalFallback && journalRealized !== null && journalEquity !== null ? (
         <p className="metric-sub">Journal portfolio: {formatPerformanceValue(journalInitial.toFixed(2),currency!,performanceMode)} starting balance · {formatPerformanceValue(journalRealized.toFixed(2),currency!,performanceMode,{percentage:journalInitial>0?(journalRealized/journalInitial)*100:null})} realized P&L · {closedTrades.length} closed trades included in the equity curve.</p>
       ) : null}
     </div>
