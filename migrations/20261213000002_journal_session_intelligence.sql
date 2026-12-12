@@ -91,5 +91,26 @@ EXCEPTION
 END;
 $$;
 
+
+-- Earlier Journal releases populated the session column automatically using the
+-- fixed London/New York classifier (including the catch-all Asia/Pacific label).
+-- Those values are not genuine manual overrides. Clear only the known legacy
+-- classifier outputs so analytics can re-evaluate them under the new IANA rules.
+-- Preserve explicit CSV session values when the original row included one.
+UPDATE journal_trades
+SET session = NULL
+WHERE session IN ('London/New York overlap', 'London', 'New York', 'Asia/Pacific')
+  AND NOT (
+    source_metadata ? 'csv_row'
+    AND (
+      (source_metadata->'csv_row') ? 'session'
+      OR (source_metadata->'csv_row') ? 'trading_session'
+    )
+    AND NULLIF(BTRIM(COALESCE(
+      source_metadata->'csv_row'->>'session',
+      source_metadata->'csv_row'->>'trading_session'
+    )), '') IS NOT NULL
+  );
+
 COMMENT ON FUNCTION journal_classify_session(TIMESTAMPTZ, JSONB) IS
   'Classifies a UTC entry instant using configurable market-local IANA session windows. London/New York overlap takes precedence; invalid inputs fail closed to Unclassified.';
