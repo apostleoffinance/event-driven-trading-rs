@@ -75,7 +75,7 @@ fn source_metadata(preview: &ImportPreview, schedule: &OffsetSchedule, profile_s
         "report_profile":preview.report_profile,
         "normalizer_version":preview.normalizer_version,
         "source_account":preview.account,
-        "server_time_offset_schedule":&schedule,
+        "server_time_offset_schedule":json!({"base_utc_offset_minutes":schedule.base_utc_offset_minutes,"offset_transitions":&schedule.transitions}),
         "timezone_profile_source":profile_source,
         "source_fee_completeness":fee_completeness
     })
