@@ -373,7 +373,8 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || waitlist_predecessor
                 || lifecycle_predecessor
                 || execution_import_predecessor
-                || jimp_preview_predecessor;
+                || jimp_preview_predecessor
+                || timezone_profile_predecessor;
             validate_recognized_schema(connection, true, has_e2, has_r3, has_i1, has_i1_hardening)
                 .await?;
             if lifecycle_predecessor
