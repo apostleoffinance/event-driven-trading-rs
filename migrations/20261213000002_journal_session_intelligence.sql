@@ -21,15 +21,15 @@ LANGUAGE plpgsql
 STABLE
 AS $$
 DECLARE
-    v_asia_zone TEXT := p_windows #>> '{asia,timezone}';
-    v_london_zone TEXT := p_windows #>> '{london,timezone}';
-    v_new_york_zone TEXT := p_windows #>> '{new_york,timezone}';
-    v_asia_start TIME := (p_windows #>> '{asia,start}')::TIME;
-    v_asia_end TIME := (p_windows #>> '{asia,end}')::TIME;
-    v_london_start TIME := (p_windows #>> '{london,start}')::TIME;
-    v_london_end TIME := (p_windows #>> '{london,end}')::TIME;
-    v_new_york_start TIME := (p_windows #>> '{new_york,start}')::TIME;
-    v_new_york_end TIME := (p_windows #>> '{new_york,end}')::TIME;
+    v_asia_zone TEXT;
+    v_london_zone TEXT;
+    v_new_york_zone TEXT;
+    v_asia_start TIME;
+    v_asia_end TIME;
+    v_london_start TIME;
+    v_london_end TIME;
+    v_new_york_start TIME;
+    v_new_york_end TIME;
     v_asia_local TIME;
     v_london_local TIME;
     v_new_york_local TIME;
@@ -37,9 +37,21 @@ DECLARE
     v_london_open BOOLEAN;
     v_new_york_open BOOLEAN;
 BEGIN
-    IF p_opened_at IS NULL OR p_windows IS NULL OR jsonb_typeof(p_windows) <> 'object' THEN
+    IF p_opened_at IS NULL OR p_windows IS NULL OR jsonb_typeof(p_windows) IS DISTINCT FROM 'object' THEN
         RETURN 'Unclassified';
     END IF;
+
+    -- Parse user-configurable values inside the guarded block so malformed
+    -- JSON/time values are caught by the fail-closed exception handler.
+    v_asia_zone := p_windows #>> '{asia,timezone}';
+    v_london_zone := p_windows #>> '{london,timezone}';
+    v_new_york_zone := p_windows #>> '{new_york,timezone}';
+    v_asia_start := (p_windows #>> '{asia,start}')::TIME;
+    v_asia_end := (p_windows #>> '{asia,end}')::TIME;
+    v_london_start := (p_windows #>> '{london,start}')::TIME;
+    v_london_end := (p_windows #>> '{london,end}')::TIME;
+    v_new_york_start := (p_windows #>> '{new_york,start}')::TIME;
+    v_new_york_end := (p_windows #>> '{new_york,end}')::TIME;
 
     IF v_asia_zone IS NULL OR v_london_zone IS NULL OR v_new_york_zone IS NULL
        OR NOT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = v_asia_zone)
