@@ -5,7 +5,7 @@ import "./analytics.css";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { journalApi, type JournalAnalytics, type JournalTrade } from "@/lib/api/journal";
+import { journalApi, type JournalAnalytics, type JournalTrade, type JournalSessionPreferences } from "@/lib/api/journal";
 import { TradingPerformanceReport } from "@/components/portfolio/TradingPerformanceReport";
 import { JournalTradePlayback } from "@/components/journal/JournalTradePlayback";
 import { ApiError } from "@/lib/api/client";
@@ -54,7 +54,7 @@ export default function AnalyticsLabPage() {
   const [viewName, setViewName] = useState("");
   const [selectedGroup, setSelectedGroup] = useState<{kind:"symbol"|"setup"|"session"|"weekday"|"hour"|"month"|"week"|"date";key:string}|null>(null);
   const [selectedTrade, setSelectedTrade] = useState<NonNullable<JournalAnalytics["trade_metrics"]>[number] | null>(null);
-  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);\n  const [sessionPreferencesDraft, setSessionPreferencesDraft] = useState<JournalSessionPreferences | null>(null);\n  const [sessionPreferencesSaving, setSessionPreferencesSaving] = useState(false);\n  const [sessionPreferencesError, setSessionPreferencesError] = useState<string | null>(null);\n  const [sessionPreferencesSaved, setSessionPreferencesSaved] = useState(false);
   const [activeTab, setActiveTab] = useState<"overview" | "performance" | "edge" | "execution" | "behaviour" | "risk" | "calendar">("overview");
   useEffect(() => {
     if (!selectedTrade) return;
@@ -114,6 +114,26 @@ export default function AnalyticsLabPage() {
     refetchOnWindowFocus: true,
     retry: 1,
   });
+  const sessionPreferencesQuery = useQuery({
+    queryKey: ["journal", "analytics-session-preferences"],
+    queryFn: journalApi.getSessionPreferences,
+    enabled: authenticated,
+    staleTime: 60_000,
+    retry: 1,
+  });
+  useEffect(() => {
+    if (sessionPreferencesQuery.data) setSessionPreferencesDraft(sessionPreferencesQuery.data);
+  }, [sessionPreferencesQuery.data]);
+  const updateSessionWindow = (key:"asia"|"london"|"new_york", patch:Partial<JournalSessionPreferences["session_windows"]["asia"]>) => {
+    setSessionPreferencesDraft(current => current ? ({
+      ...current,
+      session_windows: {
+        ...current.session_windows,
+        [key]: {...current.session_windows[key], ...patch},
+      },
+    }) : current);
+    setSessionPreferencesSaved(false);
+  };
   const savedViewsQuery = useQuery({
     queryKey: ["journal", "analytics-saved-views", accountId],
     queryFn: () => journalApi.listAnalyticsSavedViews(accountId || undefined),
@@ -327,7 +347,7 @@ export default function AnalyticsLabPage() {
     "Breakeven": "Count of closed trades with a zero realized net outcome.",
   };
   return <div className="analytics-page">
-    <header className="page-header analytics-page-header"><div><span className="analytics-eyebrow">TRADING INTELLIGENCE WORKSPACE</span><h1>Analytics Lab</h1><p>Understand your trading performance.</p>{a?.generated_at ? <small className="muted">Updated {new Date(a.generated_at).toLocaleTimeString("en-GB",{timeZone:"UTC",hour:"2-digit",minute:"2-digit"})} UTC · Times grouped by UTC</small> : null}</div><div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><Link className="btn" href="/market-data">Open TradingView Market Analysis</Link><span className="badge ok">Journal-connected · {accounts.data?.length ?? 0} accounts</span></div></header>
+    <header className="page-header analytics-page-header"><div><span className="analytics-eyebrow">TRADING INTELLIGENCE WORKSPACE</span><h1>Analytics Lab</h1><p>Understand your trading performance.</p>{a?.generated_at ? <small className="muted">Updated {new Date(a.generated_at).toLocaleTimeString("en-GB",{timeZone:"UTC",hour:"2-digit",minute:"2-digit"})} UTC · Hourly performance grouped by UTC</small> : null}</div><div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><Link className="btn" href="/market-data">Open TradingView Market Analysis</Link><span className="badge ok">Journal-connected · {accounts.data?.length ?? 0} accounts</span></div></header>
     {reportPreviewOpen ? <div className="analytics-report-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setReportPreviewOpen(false); }}>
       <section className="analytics-report-dialog" role="dialog" aria-modal="true" aria-labelledby="analytics-report-dialog-title">
         <header className="analytics-report-dialog-header">
@@ -353,7 +373,30 @@ export default function AnalyticsLabPage() {
       </div>
       {savedViewError ? <p className="error analytics-inline-status" role="alert">{savedViewError}</p> : null}
       {savedViewsQuery.error ? <p className="error analytics-inline-status" role="alert">Saved views could not be loaded from the Journal API. <button type="button" className="btn" onClick={()=>void savedViewsQuery.refetch()}>Retry</button></p> : null}
-      <div className="analytics-active-filters">{accountId ? <button type="button" onClick={()=>setAccountId("")}>Account: {selectedAccount?.name ?? "Selected"} ×</button> : null}{fromDate || toDate ? <button type="button" onClick={()=>{setFromDate("");setToDate("");setDatePreset("all");}}>Date: {fromDate || "Start"} – {toDate || "Today"} ×</button> : null}{symbolFilter ? <button type="button" onClick={()=>setSymbolFilter("")}>Instrument: {symbolFilter} ×</button> : null}{setupFilter ? <button type="button" onClick={()=>setSetupFilter("")}>Setup: {setups.data?.find(x=>x.id===setupFilter)?.name ?? "Selected"} ×</button> : null}<span>Reporting timezone: UTC · Currency: {displayCurrency}</span></div>
+      <div className="analytics-active-filters">{accountId ? <button type="button" onClick={()=>setAccountId("")}>Account: {selectedAccount?.name ?? "Selected"} ×</button> : null}{fromDate || toDate ? <button type="button" onClick={()=>{setFromDate("");setToDate("");setDatePreset("all");}}>Date: {fromDate || "Start"} – {toDate || "Today"} ×</button> : null}{symbolFilter ? <button type="button" onClick={()=>setSymbolFilter("")}>Instrument: {symbolFilter} ×</button> : null}{setupFilter ? <button type="button" onClick={()=>setSetupFilter("")}>Setup: {setups.data?.find(x=>x.id===setupFilter)?.name ?? "Selected"} ×</button> : null}<span>Reporting timezone: {sessionPreferencesDraft?.display_timezone ?? "Africa/Lagos"} · Currency: {displayCurrency}</span></div>
+      <details className="panel" style={{marginTop:12}}>
+        <summary style={{cursor:"pointer",fontWeight:700}}>Session detection &amp; timezone settings</summary>
+        <p className="muted" style={{marginTop:8}}>Entry timestamps remain UTC. Session windows are evaluated in each market's IANA timezone, so London and New York daylight-saving changes are applied automatically. The reporting timezone controls how local times are displayed.</p>
+        {sessionPreferencesQuery.isLoading ? <p className="muted">Loading session settings…</p> : sessionPreferencesQuery.error ? <p className="error">Session settings could not be loaded. <button className="btn" type="button" onClick={()=>void sessionPreferencesQuery.refetch()}>Retry</button></p> : sessionPreferencesDraft ? <>
+          <div className="analytics-filter-grid" style={{marginTop:10}}>
+            <label className="analytics-filter-field"><span>Reporting timezone (IANA)</span><input value={sessionPreferencesDraft.display_timezone} onChange={event=>{setSessionPreferencesDraft(current=>current?({...current,display_timezone:event.target.value}):current);setSessionPreferencesSaved(false);}} placeholder="Africa/Lagos"/></label>
+            {(["asia","london","new_york"] as const).map(key => <fieldset key={key} className="analytics-filter-field" style={{border:"1px solid var(--border)",borderRadius:8,padding:10}}>
+              <legend style={{fontSize:12,fontWeight:700,textTransform:"capitalize"}}>{key.replace("_"," ")} session</legend>
+              <label><span>Market timezone</span><input value={sessionPreferencesDraft.session_windows[key].timezone} onChange={event=>updateSessionWindow(key,{timezone:event.target.value})}/></label>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginTop:8}}>
+                <label><span>Open</span><input type="time" value={sessionPreferencesDraft.session_windows[key].start} onChange={event=>updateSessionWindow(key,{start:event.target.value})}/></label>
+                <label><span>Close</span><input type="time" value={sessionPreferencesDraft.session_windows[key].end} onChange={event=>updateSessionWindow(key,{end:event.target.value})}/></label>
+              </div>
+            </fieldset>)}
+          </div>
+          <p className="muted" style={{fontSize:11}}>Overlap is calculated when London and New York windows are both open. Use valid IANA names (for example, Africa/Lagos, Europe/London, America/New_York) and same-day windows where open time is earlier than close time.</p>
+          <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+            <button className="btn primary" type="button" disabled={sessionPreferencesSaving} onClick={async()=>{setSessionPreferencesSaving(true);setSessionPreferencesError(null);setSessionPreferencesSaved(false);try{const saved=await journalApi.updateSessionPreferences(sessionPreferencesDraft);setSessionPreferencesDraft(saved);await sessionPreferencesQuery.refetch();await analytics.refetch();setSessionPreferencesSaved(true);}catch(error){setSessionPreferencesError(error instanceof Error?error.message:"Could not save session preferences. Check the IANA timezone names and session windows.");}finally{setSessionPreferencesSaving(false);}}}>{sessionPreferencesSaving?"Saving…":"Save session settings"}</button>
+            {sessionPreferencesSaved?<span className="badge ok">Saved · analytics refreshed</span>:null}
+            {sessionPreferencesError?<span className="error" role="alert">{sessionPreferencesError}</span>:null}
+          </div>
+        </> : <p className="muted">Session preferences are unavailable.</p>}
+      </details>
       {accounts.isLoading ? <p className="muted analytics-inline-status">Loading your Journal accounts…</p> : null}
       {accounts.error ? <div className="error analytics-inline-status" role="alert"><p>Could not load your Journal accounts. Check your connection and try again.</p><button className="btn" onClick={()=>void accounts.refetch()}>Retry accounts</button></div> : null}
       {mixedCurrencies ? <div className="error analytics-inline-status" role="status"><strong>Select a single account to continue.</strong><p>These accounts use different currencies ({accountCurrencies.join(", ")}). EdgeNest will not combine unlike currencies into misleading P&amp;L totals. Choose an account above to see its analytics.</p></div> : null}
