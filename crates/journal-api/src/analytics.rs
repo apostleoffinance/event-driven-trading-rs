@@ -667,6 +667,34 @@ pub async fn summary(
     }})).into_response()
 }
 
+
+#[cfg(test)]
+mod session_preference_validation_tests {
+    use super::{validate_session_window, SessionWindowPreference};
+
+    #[test]
+    fn accepts_valid_market_timezone_and_same_day_window() {
+        let window = SessionWindowPreference {
+            timezone: "Europe/London".into(),
+            start: "08:00".into(),
+            end: "17:00".into(),
+        };
+        assert!(validate_session_window(&window));
+    }
+
+    #[test]
+    fn rejects_invalid_times_empty_timezone_and_overnight_window() {
+        for window in [
+            SessionWindowPreference { timezone: "Europe/London".into(), start: "8am".into(), end: "17:00".into() },
+            SessionWindowPreference { timezone: " ".into(), start: "08:00".into(), end: "17:00".into() },
+            SessionWindowPreference { timezone: "Europe/London".into(), start: "18:00".into(), end: "09:00".into() },
+            SessionWindowPreference { timezone: "Europe/London".into(), start: "08:00".into(), end: "08:00".into() },
+        ] {
+            assert!(!validate_session_window(&window));
+        }
+    }
+}
+
 #[cfg(test)]
 mod mae_normalization_tests {
     use super::canonical_mae_r;
