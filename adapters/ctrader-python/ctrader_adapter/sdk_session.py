@@ -44,6 +44,10 @@ class DemoReadOnlySession:
         self._bar_subscriptions: set[tuple[int, str]] = set()
         self._limiter = None
         self._money_digits: int | None = None
+        self._history_windows: list[tuple[int, int]] = []
+        self._history_current_window: tuple[int, int] | None = None
+        self._history_deals: dict[int, object] = {}
+        self._history_max_rows = 10000
 
     def start(self) -> None:
         try:
@@ -222,37 +226,7 @@ class DemoReadOnlySession:
                         candle["timestamp_ms"], candle,
                     ))
             elif payload_type == ProtoOADealListRes().payloadType:
-                if int(payload.ctidTraderAccountId) != self.account_id:
-                    self._on_message({"type": "connector.error", "code": "history_account_identity_mismatch"})
-                    return
-                if bool(getattr(payload, "hasMore", False)):
-                    self._on_message(event_envelope(
-                        "journal.execution_history", self.account_id, "ACCOUNT_HISTORY",
-                        int(time.time() * 1000), {
-                            "complete": False, "has_more": True,
-                            "returned_deals": len(payload.deal), "executions": [],
-                            "reason": "history_range_exceeds_server_page_limit; request a narrower date range",
-                        },
-                    ))
-                    return
-                if self._money_digits is None:
-                    self._on_message({"type": "connector.error", "code": "history_money_precision_unavailable"})
-                    return
-                try:
-                    from .history import normalize_deals
-                    executions = normalize_deals(payload.deal, self._symbol_names, self._money_digits)
-                except (TypeError, ValueError):
-                    self._on_message({"type": "connector.error", "code": "history_normalization_failed"})
-                    return
-                self._on_message(event_envelope(
-                    "journal.execution_history", self.account_id, "ACCOUNT_HISTORY",
-                    int(time.time() * 1000), {
-                        "complete": True, "has_more": False,
-                        "returned_deals": len(payload.deal),
-                        "normalized_executions": len(executions),
-                        "source_system": "ctrader", "executions": executions,
-                    },
-                ))
+                self._handle_deal_list_response(payload)
             elif payload_type == ProtoOAGetTrendbarsRes().payloadType:
                 symbol_id = int(payload.symbolId)
                 metadata = self._symbols.get(symbol_id)
@@ -300,6 +274,73 @@ class DemoReadOnlySession:
             raise RuntimeError("cTrader request rate limit reached; retry later")
         request.ctidTraderAccountId = self.account_id
         self._client.send(request).addErrback(self._failed)
+
+    def _history_error(self, code: str) -> None:
+        self._history_windows = []
+        self._history_current_window = None
+        self._history_deals = {}
+        self._on_message({"type": "connector.error", "code": code})
+
+    def _send_next_history_window(self) -> None:
+        if not self._history_windows:
+            if self._money_digits is None:
+                self._history_error("history_money_precision_unavailable")
+                return
+            try:
+                from .history import normalize_deals
+                executions = normalize_deals(
+                    self._history_deals.values(), self._symbol_names, self._money_digits
+                )
+            except (TypeError, ValueError):
+                self._history_error("history_normalization_failed")
+                return
+            self._history_current_window = None
+            self._history_deals = {}
+            self._on_message(event_envelope(
+                "journal.execution_history", self.account_id, "ACCOUNT_HISTORY",
+                int(time.time() * 1000), {
+                    "complete": True, "has_more": False,
+                    "returned_deals": len(executions),
+                    "normalized_executions": len(executions),
+                    "source_system": "ctrader", "executions": executions,
+                },
+            ))
+            return
+        start_ms, end_ms = self._history_windows.pop(0)
+        self._history_current_window = (start_ms, end_ms)
+        request = self._messages["ProtoOADealListReq"]()
+        request.fromTimestamp = start_ms
+        request.toTimestamp = end_ms
+        request.maxRows = self._history_max_rows
+        try:
+            self._send(request, historical=True)
+        except RuntimeError:
+            self._history_error("history_request_rate_limited_or_disconnected")
+
+    def _handle_deal_list_response(self, payload) -> None:
+        if int(payload.ctidTraderAccountId) != self.account_id:
+            self._history_error("history_account_identity_mismatch")
+            return
+        current = self._history_current_window
+        if current is None:
+            self._history_error("unexpected_history_response")
+            return
+        if bool(getattr(payload, "hasMore", False)):
+            start_ms, end_ms = current
+            if end_ms - start_ms <= 1 or len(self._history_windows) > 4094:
+                self._history_error("history_range_cannot_be_partitioned")
+                return
+            midpoint = (start_ms + end_ms) // 2
+            # Re-query both halves; this avoids offset-based paging and ensures
+            # no execution is silently dropped when the API reports hasMore.
+            self._history_windows = [(start_ms, midpoint), (midpoint + 1, end_ms)] + self._history_windows
+        else:
+            for deal in payload.deal:
+                deal_id = int(getattr(deal, "dealId", 0))
+                if deal_id > 0:
+                    self._history_deals[deal_id] = deal
+        self._history_current_window = None
+        self._send_next_history_window()
 
     def _emit_account_snapshot(self, snapshot: dict) -> None:
         self._on_message(event_envelope(
@@ -353,11 +394,14 @@ class DemoReadOnlySession:
             raise ValueError("cTrader history timestamps must be a valid Unix-millisecond range")
         if not 1 <= max_rows <= 10000:
             raise ValueError("cTrader history max_rows must be between 1 and 10000")
-        request = self._messages["ProtoOADealListReq"]()
-        request.fromTimestamp = from_ms
-        request.toTimestamp = to_ms
-        request.maxRows = max_rows
-        self._send(request, historical=True)
+        if not self._authorized:
+            raise RuntimeError("cTrader demo account is not authenticated")
+        if self._history_current_window is not None or self._history_windows:
+            raise RuntimeError("a cTrader history request is already in progress")
+        self._history_deals = {}
+        self._history_max_rows = max_rows
+        self._history_windows = [(from_ms, to_ms)]
+        self._send_next_history_window()
 
     def request_historical_bars(
         self, symbol_id: int, period: str, from_ms: int, to_ms: int
