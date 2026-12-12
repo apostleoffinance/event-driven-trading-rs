@@ -57,14 +57,16 @@ The demo session can also retrieve historical deals through Spotware's
 4. Accept only a `journal.execution_history` event whose payload has
    `complete=true`. The adapter rejects missing symbol metadata, malformed
    identities, duplicate deal IDs and unsupported side values.
-5. Pass the event through `execution_import_request(journal_account_id, event,
-   authorised_ctid_account_id)`. Send the returned JSON with the signed-in
-   user's EdgeNest bearer token to
-   `POST /api/v1/journal/executions/import`.
-6. For each distinct `source_position_id`, call
-   `POST /api/v1/journal/executions/reconstruct` with
-   `source_system="ctrader"`. Reconstruction is transactionally locked and
-   repeat-safe; the API returns an existing linked trade on retry.
+5. Call `submit_execution_history(http_client, api_base_url, bearer_token,
+   journal_account_id, event, authorised_ctid_account_id)`. It sends the
+   normalized batch with the user's EdgeNest bearer token to
+   `POST /api/v1/journal/executions/import`, then invokes
+   `POST /api/v1/journal/executions/reconstruct` once for each distinct
+   `source_position_id`.
+6. The host supplies its authenticated HTTP client and securely managed bearer
+   token. The helper does not store or log credentials. Repeating the operation
+   is safe: source execution IDs are deduplicated and reconstruction returns
+   the already-linked Journal trade on retry.
 
 The adapter uses cTrader's execution timestamp as UTC and volume in the
 protocol's hundredths-of-unit representation. Money values are scaled using
