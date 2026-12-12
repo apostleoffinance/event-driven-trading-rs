@@ -68,6 +68,8 @@ pub struct PositionValuation {
     pub spec_version: Option<i32>,
     pub mark_source: Option<String>,
     pub marked_at: Option<DateTime<Utc>>,
+    pub fx_source: Option<String>,
+    pub fx_rate_at: Option<DateTime<Utc>>,
     pub quote_currency: Option<String>,
     pub signed_exposure: Option<String>,
     pub gross_exposure: Option<String>,
@@ -100,7 +102,7 @@ pub fn evaluate_position(
     let mut result = PositionValuation {
         position_id: position.id.clone(), symbol: position.symbol.clone(),
         status: "unvalued".into(), reason: None, spec_version: None,
-        mark_source: None, marked_at: None, quote_currency: None,
+        mark_source: None, marked_at: None, fx_source: None, fx_rate_at: None, quote_currency: None,
         signed_exposure: None, gross_exposure: None,
         reporting_currency: currency.clone(),
         reporting_signed_exposure: None, reporting_gross_exposure: None,
@@ -147,8 +149,16 @@ pub fn evaluate_position(
         if fx.assumed || fx.rate <= Decimal::ZERO || fx.observed_at > now || now - fx.observed_at > max_age {
             result.reason = Some("assumed_stale_or_invalid_fx_rate".into()); return result;
         }
-        result.reporting_signed_exposure = Some((signed * fx.rate).to_string());
-        result.reporting_gross_exposure = Some((gross * fx.rate).to_string());
+        result.fx_source = Some(fx.source.clone());
+        result.fx_rate_at = Some(fx.observed_at);
+        let Some(reporting_signed) = signed.checked_mul(fx.rate) else {
+            result.reason = Some("fx_conversion_overflow".into()); return result;
+        };
+        let Some(reporting_gross) = gross.checked_mul(fx.rate) else {
+            result.reason = Some("fx_conversion_overflow".into()); return result;
+        };
+        result.reporting_signed_exposure = Some(reporting_signed.to_string());
+        result.reporting_gross_exposure = Some(reporting_gross.to_string());
     }
     result.status = "valued".into();
     result
