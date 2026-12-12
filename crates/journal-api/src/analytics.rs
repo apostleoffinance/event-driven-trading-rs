@@ -148,7 +148,11 @@ pub async fn update_session_preferences(
         Ok(value) => value,
         Err(error) => return auth_error(error),
     };
-    let windows = [&input.session_windows.asia, &input.session_windows.london, &input.session_windows.new_york];
+    let windows = [
+        &input.session_windows.asia,
+        &input.session_windows.london,
+        &input.session_windows.new_york,
+    ];
     if input.display_timezone.trim().is_empty()
         || input.display_timezone.trim() != input.display_timezone
         || input.display_timezone.len() > 64
@@ -159,7 +163,11 @@ pub async fn update_session_preferences(
         }))).into_response();
     }
     let mut zones = vec![input.display_timezone.clone()];
-    zones.extend(windows.iter().map(|window| window.timezone.clone()));
+    zones.extend(
+        windows
+            .iter()
+            .map(|window| window.timezone.clone()),
+    );
     zones.sort();
     zones.dedup();
     let valid_zone_count = sqlx::query_scalar::<_, i64>(
