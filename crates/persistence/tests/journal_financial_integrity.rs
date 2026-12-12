@@ -39,6 +39,16 @@ async fn cash_movements_are_idempotent_owner_scoped_and_append_only(pool: PgPool
     let final_net: rust_decimal::Decimal = sqlx::query_scalar("SELECT SUM(signed_amount) FROM journal_cash_entries WHERE owner_id='owner-a' AND journal_account_id='ledger-a'")
         .fetch_one(&pool).await.expect("reconciled ledger sum");
     assert_eq!(final_net, rust_decimal::Decimal::from(-125));
+
+    let wrong_currency = sqlx::query("INSERT INTO journal_cash_entries(id,owner_id,journal_account_id,entry_type,amount,signed_amount,currency,idempotency_key) VALUES ('wrong-currency','owner-a','ledger-a','deposit',1,1,'EUR','wrong-currency-key')")
+        .execute(&pool).await;
+    assert!(wrong_currency.is_err(), "cash movement currency must match the account");
+
+    sqlx::query("UPDATE journal_accounts SET archived=TRUE WHERE id='ledger-a'")
+        .execute(&pool).await.expect("account archive");
+    let archived_write = sqlx::query("INSERT INTO journal_cash_entries(id,owner_id,journal_account_id,entry_type,amount,signed_amount,currency,idempotency_key) VALUES ('archived-write','owner-a','ledger-a','deposit',1,1,'USD','archived-write-key')")
+        .execute(&pool).await;
+    assert!(archived_write.is_err(), "archived Journal accounts must be read-only");
 }
 
 #[sqlx::test(migrations = "../../migrations")]
