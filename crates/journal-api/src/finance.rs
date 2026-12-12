@@ -120,7 +120,7 @@ pub async fn exposure(State(state):State<AppState>,headers:HeaderMap)->Response{
     let marks=NoTrustedMarkProvider;
     let fx_rates=NoTrustedFxProvider;
     for (id,account_id,symbol,direction,venue_key,quantity) in rows{
-        let specrow=sqlx::query_as::<_,(i32,String,String,Decimal,Option<String>,String)>("SELECT version,asset_class,quantity_unit,contract_multiplier,base_currency,quote_currency FROM journal_instrument_specs WHERE symbol=$1 AND venue_key IN ($2,'*') AND active=TRUE ORDER BY (venue_key=$2) DESC LIMIT 1")
+        let specrow=sqlx::query_as::<_,(i32,String,String,Decimal,Option<String>,String)>("SELECT version,asset_class,quantity_unit,contract_multiplier,base_currency,quote_currency FROM journal_instrument_specs WHERE symbol=$1 AND (lower(venue_key)=lower($2) OR venue_key='*') AND active=TRUE ORDER BY (lower(venue_key)=lower($2)) DESC LIMIT 1")
             .bind(&symbol).bind(&venue_key).fetch_optional(state.store.pool()).await;
         let spec=match specrow{Ok(Some((version,asset_class,quantity_unit,multiplier,base_currency,quote_currency)))=>Some(crate::valuation::InstrumentSpec{symbol:symbol.clone(),version,asset_class,quantity_unit,multiplier,base_currency,quote_currency}),Ok(None)=>None,Err(_)=>return internal()};
         let pos=OpenPosition{id,account_id,symbol,direction,quantity};
