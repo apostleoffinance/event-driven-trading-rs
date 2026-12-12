@@ -46,6 +46,7 @@ pub struct InstrumentSpec {
     pub asset_class: String,
     pub quantity_unit: String,
     pub multiplier: Decimal,
+    pub base_currency: Option<String>,
     pub quote_currency: String,
 }
 
@@ -184,7 +185,7 @@ pub fn aggregate(reporting_currency: &str, positions: Vec<PositionValuation>) ->
 mod tests {
     use super::*;
     fn spec(currency: &str, multiplier: &str) -> InstrumentSpec {
-        InstrumentSpec { symbol:"X".into(),version:1,asset_class:"metal".into(),quantity_unit:"lots".into(),multiplier:multiplier.parse().unwrap_or(Decimal::ONE),quote_currency:currency.into() }
+        InstrumentSpec { symbol:"X".into(),version:1,asset_class:"metal".into(),quantity_unit:"lots".into(),multiplier:multiplier.parse().unwrap_or(Decimal::ONE),base_currency:Some("XAU".into()),quote_currency:currency.into() }
     }
     fn position(direction: &str) -> OpenPosition {
         OpenPosition { id:"p1".into(),account_id:"a1".into(),symbol:"XAUUSD".into(),direction:direction.into(),quantity:Decimal::ONE }
