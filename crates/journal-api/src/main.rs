@@ -1836,4 +1836,38 @@ mod qos021a_e3a_r2_api_tests {
             "account_has_outstanding_orders"
         );
     }
+
+    #[sqlx::test]
+    async fn session_override_normalization_reclassifies_placeholders(pool: PgPool) {
+        migrate(&pool).await.unwrap();
+        for value in ["Unspecified", "Unclassified", "Not classified", "Unknown", "N/A", "none", "-"] {
+            let normalized = sqlx::query_scalar::<_, Option<String>>(
+                "SELECT journal_normalize_session_override($1)"
+            )
+            .bind(value)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(normalized, None, "{value:?} must be treated as no override");
+        }
+
+        for (value, expected) in [
+            ("Asia", "Asia"),
+            ("London", "London"),
+            ("New York", "New York"),
+            ("Overlap", "Overlap"),
+            ("Pre-market", "Pre-market"),
+            ("London/New York overlap", "Overlap"),
+            ("Asia/Pacific", "Asia"),
+        ] {
+            let normalized = sqlx::query_scalar::<_, Option<String>>(
+                "SELECT journal_normalize_session_override($1)"
+            )
+            .bind(value)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(normalized.as_deref(), Some(expected), "{value:?} override should be preserved/normalized");
+        }
+    }
 }

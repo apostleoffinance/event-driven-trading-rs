@@ -118,16 +118,12 @@ async fn with_effective_sessions(
     let ids = trades.iter().map(|trade| trade.id.clone()).collect::<Vec<_>>();
     let rows = sqlx::query_as::<_, EffectiveSessionRow>(
         r#"
-        SELECT t.id, NULLIF(BTRIM(t.session), '') AS session_override,
-          CASE NULLIF(BTRIM(t.session), '')
-            WHEN 'London/New York overlap' THEN 'Overlap'
-            WHEN 'London / New York overlap' THEN 'Overlap'
-            WHEN 'Asia/Pacific' THEN 'Asia'
-            WHEN 'Not classified' THEN 'Unclassified'
-            ELSE COALESCE(NULLIF(BTRIM(t.session), ''),
-              journal_classify_session(t.opened_at, COALESCE(pref.session_windows,
-                '{"asia":{"timezone":"Asia/Tokyo","start":"09:00","end":"18:00"},"london":{"timezone":"Europe/London","start":"08:00","end":"17:00"},"new_york":{"timezone":"America/New_York","start":"08:00","end":"17:00"}}'::jsonb)))
-          END AS effective_session
+        SELECT t.id, journal_normalize_session_override(t.session) AS session_override,
+          COALESCE(
+            journal_normalize_session_override(t.session),
+            journal_classify_session(t.opened_at, COALESCE(pref.session_windows,
+              '{"asia":{"timezone":"Asia/Tokyo","start":"09:00","end":"18:00"},"london":{"timezone":"Europe/London","start":"08:00","end":"17:00"},"new_york":{"timezone":"America/New_York","start":"08:00","end":"17:00"}}'::jsonb))
+          ) AS effective_session
         FROM journal_trades t
         LEFT JOIN journal_session_preferences pref ON pref.owner_id=t.owner_id
         WHERE t.owner_id=$1 AND t.id=ANY($2)
@@ -156,6 +152,30 @@ async fn with_effective_sessions(
             Ok(value)
         })
         .collect()
+}
+
+fn is_session_placeholder(value: &str) -> bool {
+    matches!(value.trim().to_ascii_lowercase().as_str(),
+        "" | "unspecified" | "unclassified" | "not classified" | "unknown" | "n/a" | "na" | "none" | "null" | "-")
+}
+
+#[cfg(test)]
+mod session_override_tests {
+    use super::is_session_placeholder;
+
+    #[test]
+    fn placeholder_session_values_are_not_manual_overrides() {
+        for value in ["", "  ", "Unspecified", "UNCLASSIFIED", "Not classified", "Unknown", "N/A", "none", "-"] {
+            assert!(is_session_placeholder(value), "{value:?} should be a placeholder");
+        }
+    }
+
+    #[test]
+    fn genuine_session_labels_and_custom_overrides_are_preserved() {
+        for value in ["Asia", "London", "New York", "Overlap", "Pre-market"] {
+            assert!(!is_session_placeholder(value), "{value:?} should be preserved");
+        }
+    }
 }
 
 pub(crate) fn trade_from(owner_id: String, id: String, input: TradeWrite) -> JournalTrade {
@@ -199,7 +219,7 @@ pub(crate) fn trade_from(owner_id: String, id: String, input: TradeWrite) -> Jou
     // empty otherwise so analytics can derive it from opened_at using the
     // owner's current IANA session windows. This keeps historical auto labels
     // recalculable when preferences change.
-    let session = input.session.filter(|value| !value.trim().is_empty());
+    let session = input.session.filter(|value| !is_session_placeholder(value));
     JournalTrade {
         id,
         owner_id,

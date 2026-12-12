@@ -81,6 +81,10 @@ export function DashboardWorkspace({
     queryKey: ["journal", "accounts"], queryFn: journalApi.listAccounts, enabled: authenticated,
     staleTime: 30_000, refetchOnWindowFocus: true, retry: 1,
   });
+  const journalPortfolioQuery = useQuery({
+    queryKey: ["journal", "portfolio"], queryFn: journalApi.journalPortfolio, enabled: authenticated,
+    staleTime: 20_000, refetchOnWindowFocus: true, retry: 1,
+  });
   const journalAccounts = useMemo(() => (accountsQuery.data ?? []).filter(a => !a.archived), [accountsQuery.data]);
   const range = useMemo(() => dateRange(period), [period]);
   const activeAccounts = useMemo(() => selectedAccount === "all" ? journalAccounts : journalAccounts.filter(a => a.id === selectedAccount), [journalAccounts, selectedAccount]);
@@ -191,7 +195,35 @@ export function DashboardWorkspace({
   const selectedExecutionAccount = selectedPortfolioAccount === "all" ? null : executionAccounts.find(account => account.id === selectedPortfolioAccount) ?? null;
   const allocationAccounts = selectedExecutionAccount ? [selectedExecutionAccount] : executionAccounts;
   const allocationTotal = allocationAccounts.reduce((sum,account)=>sum+Math.max(0,finite(account.equity)),0);
-  const displayedPortfolioEquity = selectedExecutionAccount?.equity ?? (selectedPortfolioAccount === "all" ? portfolio?.totalEquity ?? null : null);
+  const journalPortfolioAccounts = (journalPortfolioQuery.data ?? []).filter(account => selectedAccount === "all" || account.account_id === selectedAccount);
+  const selectedJournalAccount = selectedExecutionAccount
+    ? journalPortfolioAccounts.find(account => account.linked_trading_account_id === selectedExecutionAccount.id) ?? null
+    : selectedAccount !== "all" ? journalPortfolioAccounts.find(account => account.account_id === selectedAccount) ?? null : null;
+  const journalEquityGroups = journalPortfolioAccounts.reduce((groups, account) => {
+    const currency = account.currency.toUpperCase();
+    const group = groups.get(currency) ?? { total: 0, complete: true };
+    if (account.journal_equity === null || account.unconverted_trade_count > 0) group.complete = false;
+    else group.total += finite(account.journal_equity);
+    groups.set(currency, group);
+    return groups;
+  }, new Map<string, { total: number; complete: boolean }>());
+  const journalCurrency = journalEquityGroups.size === 1 ? [...journalEquityGroups.keys()][0] : null;
+  const journalEquity = journalCurrency && journalEquityGroups.get(journalCurrency)?.complete
+    ? journalEquityGroups.get(journalCurrency)!.total : null;
+  const brokerEquity = selectedExecutionAccount?.equity ?? (selectedPortfolioAccount === "all" ? portfolio?.totalEquity ?? null : null);
+  const brokerEquityPresent = brokerEquity !== null && brokerEquity !== undefined && Number.isFinite(Number(brokerEquity));
+  const hasValidBrokerEquity = executionConnected && brokerEquityPresent && (Number(brokerEquity) !== 0 || journalEquity === null || journalEquity === 0);
+  const displayedPortfolioEquity = hasValidBrokerEquity ? brokerEquity
+    : selectedExecutionAccount ? selectedJournalAccount?.journal_equity ?? null
+    : selectedPortfolioAccount === "all" ? journalEquity : null;
+  const equitySource = hasValidBrokerEquity ? "broker-reported equity"
+    : selectedExecutionAccount ? selectedJournalAccount ? "Journal ledger equity" : "Equity unavailable"
+    : journalEquity !== null ? "Journal ledger equity" : "Equity unavailable";
+  const displayedJournalEquity = selectedJournalAccount
+    ? selectedJournalAccount.journal_equity
+    : selectedAccount === "all" ? journalEquity : null;
+  const displayedJournalCurrency = selectedJournalAccount?.currency ?? journalCurrency;
+
   const dailyUtil = risk?.dailyLossLimitPct && risk.dailyLossLimitPct > 0 ? Math.min(100, Math.max(0, risk.dailyLossPct / risk.dailyLossLimitPct * 100)) : null;
   const drawdownUtil = risk?.maxDrawdownLimitPct && risk.maxDrawdownLimitPct > 0 ? Math.min(100, Math.max(0, risk.maxDrawdownPct / risk.maxDrawdownLimitPct * 100)) : null;
 
@@ -243,7 +275,8 @@ export function DashboardWorkspace({
     {accountsQuery.error ? <section className="panel dashboard-alert" role="alert"><strong>Journal accounts could not be loaded.</strong><button className="btn" onClick={()=>void accountsQuery.refetch()}>Retry</button></section> : null}
 
     <section className="dashboard-kpis" aria-label="Portfolio and Journal performance summary">
-      <article className="panel dashboard-kpi"><span>PORTFOLIO EQUITY</span><strong>{displayedPortfolioEquity == null ? "—" : showMoney(displayedPortfolioEquity)}</strong><small>{selectedExecutionAccount ? selectedExecutionAccount.name + " · broker-reported equity" : executionConnected ? "Combined equity across connected accounts" : "Connect execution accounts to view equity"}</small></article>
+      <article className="panel dashboard-kpi"><span>PORTFOLIO EQUITY</span><strong>{displayedPortfolioEquity == null ? "—" : showMoney(displayedPortfolioEquity)}</strong><small>{selectedExecutionAccount ? selectedExecutionAccount.name + " · " + equitySource : equitySource === "broker-reported equity" ? "Combined broker-reported equity" : journalCurrency ? journalCurrency + " · Journal ledger equity" : journalEquityGroups.size > 1 ? "Multiple currencies · see Portfolio for separate balances" : journalPortfolioQuery.isLoading ? "Loading Journal ledger…" : journalPortfolioQuery.isError ? "Journal equity could not be loaded" : "No complete Journal equity available"}</small></article>
+      <article className="panel dashboard-kpi"><span>JOURNAL EQUITY</span><strong>{journalPortfolioQuery.isLoading ? "…" : displayedJournalEquity == null ? (journalEquityGroups.size > 1 && selectedAccount === "all" ? "Multiple currencies" : journalPortfolioQuery.isError ? "Unavailable" : "Incomplete") : showMoney(displayedJournalEquity, displayedJournalCurrency || "USD")}</strong><small>{selectedJournalAccount ? selectedJournalAccount.name + " · opening balance + cash movements + realized P&L" : journalCurrency ? journalCurrency + " · opening balance + cash movements + realized P&L" : "Select one currency/account to view ledger equity"}</small></article>
       <article className="panel dashboard-kpi"><span>JOURNAL NET P&amp;L</span><strong className={totals.netProfit == null ? "" : totals.netProfit >= 0 ? "pos" : "neg"}>{totals.netProfit == null ? (currencies.length > 1 ? "Mixed currencies" : "—") : showMoney(totals.netProfit, commonCurrency || "USD")}</strong><small>{commonCurrency ? commonCurrency + " · realized" : "Select one currency to view monetary totals"}</small></article>
       <article className="panel dashboard-kpi"><span>CLOSED TRADES</span><strong>{totals.complete ? totals.trades.toLocaleString() : "—"}</strong><small>{totals.complete ? `${totals.wins} wins · ${totals.losses} losses · ${totals.breakeven} breakeven` : "Waiting for all selected account data"}</small></article>
       <article className="panel dashboard-kpi"><span>WIN RATE</span><strong>{totals.winRate == null ? "—" : totals.winRate.toFixed(1) + "%"}</strong><small>{totals.trades ? "Across selected Journal accounts" : "No closed trades in this period"}</small></article>
