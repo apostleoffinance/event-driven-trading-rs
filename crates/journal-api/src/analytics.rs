@@ -270,7 +270,8 @@ pub async fn summary(
           p.emotion_before, p.emotion_during, p.emotion_after, p.confidence, p.fear, p.fomo,
           p.frustration, p.revenge_intensity, p.boredom
         FROM journal_trades t
-        LEFT JOIN journal_setups s ON s.owner_id=t.owner_id AND s.id=t.setup_id\n        LEFT JOIN journal_session_preferences pref ON pref.owner_id=t.owner_id
+        LEFT JOIN journal_setups s ON s.owner_id=t.owner_id AND s.id=t.setup_id
+        LEFT JOIN journal_session_preferences pref ON pref.owner_id=t.owner_id
         LEFT JOIN journal_trade_psychology p ON p.owner_id=t.owner_id AND p.trade_id=t.id
         WHERE t.owner_id=$1 AND t.status='closed' AND t.closed_at IS NOT NULL
           AND (t.net_pnl IS NOT NULL OR t.gross_pnl IS NOT NULL)
