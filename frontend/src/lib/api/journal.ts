@@ -25,6 +25,7 @@ export type JournalAccount = {
 export type JournalSetup = {
   id: string; name: string; description?: string | null; rules_json: Record<string, unknown>; archived?: boolean;
 };
+export type JournalPortfolioAccount = { account_id:string; name:string; currency:string; initial_balance:string; realized_net_pnl:string|null; net_cash_movements:string; journal_equity:string|null; unconverted_trade_count:number; trade_count:number; linked_trading_account_id:string|null; };
 export type JournalCashEntry = {
   id:string; entry_type:"deposit"|"withdrawal"|"adjustment"|"reversal"; amount:string;
   signed_amount:string; currency:string; description?:string|null; idempotency_key:string;
@@ -185,7 +186,7 @@ export const journalApi = {
   },
   async journalPortfolio() {
     requireApiMode();
-    return (await apiRequest<DataEnvelope<Array<{account_id:string;name:string;currency:string;initial_balance:string;realized_net_pnl:string|null;net_cash_movements:string;journal_equity:string|null;unconverted_trade_count:number;trade_count:number;linked_trading_account_id:string|null}>>>("/api/v1/journal/portfolio",{service:"journal"})).data;
+    return (await apiRequest<DataEnvelope<JournalPortfolioAccount[]>>("/api/v1/journal/portfolio",{service:"journal"})).data;
   },
   async listCashEntries(accountId:string) {
     requireApiMode();
