@@ -339,7 +339,6 @@ async fn main() {
         .init();
 
     let database_url = env_required("DATABASE_URL");
-    let migrator_database_url = env_required("MIGRATOR_DATABASE_URL");
     let issuer = env_required("EDGENEST_JWT_ISSUER");
     let audience = env_required("EDGENEST_JWT_AUDIENCE");
     let verification_keys = env_required("EDGENEST_JWT_VERIFICATION_KEY_FILES");
@@ -364,7 +363,7 @@ async fn main() {
         .collect::<Vec<_>>();
 
     if env::var("EDGENEST_MIGRATIONS_ALREADY_APPLIED").as_deref() != Ok("true") {
-        let migrator_pool = connect(&migrator_database_url).await.unwrap_or_else(|e| {
+        let migrator_pool = connect(&env_required("MIGRATOR_DATABASE_URL")).await.unwrap_or_else(|e| {
             eprintln!("migration database connection failed: {e}");
             std::process::exit(2);
         });
