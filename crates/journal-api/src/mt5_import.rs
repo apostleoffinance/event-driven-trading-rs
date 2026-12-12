@@ -67,7 +67,7 @@ fn execution_timestamp(value: &trade_import_engine::SourceTimestamp, schedule: &
     source_time(&value.raw, schedule)
 }
 
-fn source_metadata(preview: &ImportPreview, schedule: &OffsetSchedule, fee_completeness: Value) -> Value {
+fn source_metadata(preview: &ImportPreview, schedule: &OffsetSchedule, profile_source: &str, fee_completeness: Value) -> Value {
     json!({
         "import_format":"xlsx",
         "source_file_sha256":preview.source_file_sha256,
@@ -435,7 +435,7 @@ pub async fn confirm(
             "other_fees_known":trade.other_fees.is_some(),
             "net_pnl_known":trade.net_pnl.is_some()
         });
-        let metadata = source_metadata(&preview, &schedule, fee_completeness);
+        let metadata = source_metadata(&preview, &schedule, &profile_source, fee_completeness);
         let trade_id = uuid::Uuid::new_v4().to_string();
         let direction = match trade.direction { trade_import_engine::Direction::Long => "long", trade_import_engine::Direction::Short => "short" };
         let status = match trade.status { TradeStatus::Open => "open", TradeStatus::Closed => "closed" };
