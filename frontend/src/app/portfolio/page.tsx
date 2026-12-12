@@ -162,7 +162,7 @@ export default function PortfolioPage() {
   const p = brokerPortfolio ?? emptyPortfolio;
   const currency = singleCurrency ? currencies[0] : undefined;
   const realizedPnl = useJournalFallback && journalRealized !== null ? journalRealized.toFixed(2) : p.realizedPnl;
-  const cumulativeReturn = useJournalFallback && journalInitial > 0 && journalEquity !== null ? ((journalEquity - journalInitial) / journalInitial) * 100 : p.cumulativeReturnPct;
+  const cumulativeReturn = useJournalFallback && journalInitial > 0 && journalRealized !== null ? (journalRealized / journalInitial) * 100 : p.cumulativeReturnPct;
   const drawdown = useJournalFallback && journalCurve.length > 0 ? Math.max(...journalCurve.map((point) => point.drawdownPct)) : p.drawdownPct;
   const equitySeries = useJournalFallback ? journalCurve : p.equitySeries;
   const pnlByStrategy = useJournalFallback ? journalBySetup : p.pnlByStrategy;
