@@ -5,7 +5,7 @@ use serde::Deserialize;
 use crate::{auth::Claims, AppState};
 
 fn principal(state:&AppState,headers:&HeaderMap)->Result<Claims,Response>{
-    state.auth.authenticate(headers).map_err(IntoResponse::into_response)
+    state.auth.authenticate(headers).map_err(|error| error.into_response())
 }
 fn error(status:StatusCode,code:&str,message:&str)->Response{
     (status,Json(serde_json::json!({"error":{"code":code,"message":message}}))).into_response()
@@ -85,7 +85,7 @@ pub async fn reverse_cash_entry(State(state):State<AppState>,headers:HeaderMap,P
     if !matches!(account,Ok(true)){return error(StatusCode::CONFLICT,"account_archived","Cash ledger reversal requires an active Journal account.")};
     let id=uuid::Uuid::new_v4().to_string();
     let inserted=sqlx::query("INSERT INTO journal_cash_entries(id,owner_id,journal_account_id,entry_type,amount,signed_amount,currency,description,idempotency_key,reverses_entry_id) VALUES($1,$2,$3,'reversal',$4,$5,$6,$7,$8,$9)")
-        .bind(&id).bind(&claims.sub).bind(&account_id).bind(signed.abs()).bind(-signed).bind(currency).bind(input.description.as_deref().map(str::trim)).bind(key).bind(&entry_id)
+        .bind(&id).bind(&claims.sub).bind(&account_id).bind(signed.abs()).bind(-signed).bind(&currency).bind(input.description.as_deref().map(str::trim)).bind(key).bind(&entry_id)
         .execute(&mut *tx).await;
     match inserted{Ok(_)=>{},Err(sqlx::Error::Database(db)) if db.constraint()=="journal_cash_entries_owner_id_journal_account_id_idempotency_key_key"=>return error(StatusCode::CONFLICT,"idempotency_conflict","This idempotency key has already been used."),Err(_)=>return error(StatusCode::CONFLICT,"already_reversed","This cash entry may already have a reversal or the idempotency key is in use.")};
     if tx.commit().await.is_err(){return internal()}
