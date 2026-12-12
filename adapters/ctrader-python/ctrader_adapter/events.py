@@ -6,7 +6,7 @@ from typing import Any
 from uuid import uuid4
 
 SCHEMA_VERSION = 1
-ALLOWED_TYPES = {"account.snapshot", "instrument.snapshot", "market.quote", "market.candle"}
+ALLOWED_TYPES = {"account.snapshot", "instrument.snapshot", "market.quote", "market.candle", "journal.execution_history"}
 
 
 def event_envelope(event_type: str, account_id: int, provider_symbol: str,
