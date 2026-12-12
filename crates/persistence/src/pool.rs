@@ -94,6 +94,21 @@ fn is_complete_pre_jimp_preview_history(
     versions == expected
 }
 
+/// Recognize the exact complete JIMP preview schema immediately before
+/// the shared timezone profile migration. This is the only supported upgrade
+/// point for an existing JIMP deployment.
+fn is_complete_pre_timezone_history(
+    versions: &[i64],
+    current: &BTreeMap<i64, Vec<u8>>,
+) -> bool {
+    let expected = current
+        .keys()
+        .filter(|version| **version <= 20261212000001)
+        .copied()
+        .collect::<Vec<_>>();
+    versions == expected
+}
+
 /// Connect to PostgreSQL using `DATABASE_URL`.
 pub async fn connect(database_url: &str) -> PersistenceResult<PgPool> {
     let pool = PgPoolOptions::new()
@@ -225,6 +240,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             ..Migrator::DEFAULT
         };
         ordered_migrator.run(&mut *connection).await?;
+        validate_timezone_profile_schema(connection).await?;
         harden_edgenest_runtime_audit_privileges(connection).await?;
         tracing::info!("fresh database migrations applied");
         return Ok(());
@@ -283,6 +299,8 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             is_complete_pre_execution_import_history(&applied_versions, &current);
         let jimp_preview_predecessor =
             is_complete_pre_jimp_preview_history(&applied_versions, &current);
+        let timezone_profile_predecessor =
+            is_complete_pre_timezone_history(&applied_versions, &current);
         let current_complete = current.keys().copied().collect::<Vec<_>>();
         let recovery_history = is_known_recovery_history(&applied_versions);
         let waitlist_predecessor =
@@ -301,6 +319,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             || applied_versions == lifecycle_previous_complete
             || execution_import_predecessor
             || jimp_preview_predecessor
+            || timezone_profile_predecessor
             || applied_versions == current_complete
             || recovery_history;
         if !recognized {
@@ -328,7 +347,8 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
                 || waitlist_predecessor
                 || lifecycle_predecessor
                 || execution_import_predecessor
-                || jimp_preview_predecessor;
+                || jimp_preview_predecessor
+                || timezone_profile_predecessor;
             let has_r3 = applied_versions == r3_complete
                 || applied_versions == current_complete
                 || applied_versions == workspace_previous_complete
@@ -357,6 +377,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             if lifecycle_predecessor
                 || execution_import_predecessor
                 || jimp_preview_predecessor
+                || timezone_profile_predecessor
                 || applied_versions == current_complete
             {
                 validate_waitlist_schema(connection).await?;
@@ -367,7 +388,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             {
                 validate_journal_lifecycle_schema(connection).await?;
             }
-            if jimp_preview_predecessor || applied_versions == current_complete {
+            if jimp_preview_predecessor || timezone_profile_predecessor || applied_versions == current_complete {
                 validate_journal_execution_import_schema(connection).await?;
             }
             if applied_versions == current_complete {
@@ -395,6 +416,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             ..Migrator::DEFAULT
         };
         ordered_migrator.run(&mut *connection).await?;
+        validate_timezone_profile_schema(connection).await?;
         harden_edgenest_runtime_audit_privileges(connection).await?;
     }
     tracing::info!("database migrations applied");
@@ -681,6 +703,41 @@ async fn validate_journal_import_preview_schema(
     Ok(())
 }
 
+async fn validate_timezone_profile_schema(
+    connection: &mut PgConnection,
+) -> PersistenceResult<()> {
+    let valid: bool = sqlx::query_scalar(
+        "SELECT
+            to_regclass('public.broker_server_timezone_profiles') IS NOT NULL
+            AND to_regclass('public.broker_server_timezone_profiles_active_idx') IS NOT NULL
+            AND to_regclass('public.journal_account_timezone_profiles') IS NOT NULL
+            AND to_regclass('public.journal_account_timezone_profiles_lookup_idx') IS NOT NULL
+            AND EXISTS (
+                SELECT 1 FROM information_schema.columns
+                 WHERE table_schema='public' AND table_name='broker_server_timezone_profiles'
+                   AND column_name='offset_transitions' AND data_type='jsonb'
+            )
+            AND EXISTS (
+                SELECT 1 FROM information_schema.columns
+                 WHERE table_schema='public' AND table_name='journal_account_timezone_profiles'
+                   AND column_name='owner_id' AND is_nullable='NO'
+            )
+            AND EXISTS (
+                SELECT 1 FROM information_schema.columns
+                 WHERE table_schema='public' AND table_name='journal_account_timezone_profiles'
+                   AND column_name='confirmed_at' AND is_nullable='NO'
+            )",
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    if !valid {
+        return Err(crate::error::PersistenceError::Other(
+            "timezone-intelligence migration history is present but required broker/server or account profile schema objects are missing".into(),
+        ));
+    }
+    Ok(())
+}
+
 async fn validate_recognized_schema(
     connection: &mut PgConnection,
     journal_and_identity: bool,
@@ -953,7 +1010,8 @@ pub async fn validate_identity_runtime_role(pool: &PgPool) -> PersistenceResult<
 mod migration_history_tests {
     use super::{
         is_complete_pre_waitlist_history, is_complete_pre_lifecycle_history,
-        is_complete_pre_execution_import_history, is_known_recovery_history, KNOWN_RECOVERY_HISTORY,
+        is_complete_pre_execution_import_history, is_complete_pre_timezone_history,
+        is_known_recovery_history, KNOWN_RECOVERY_HISTORY,
     };
     use std::collections::BTreeMap;
 
@@ -1083,6 +1141,43 @@ mod migration_history_tests {
         predecessor.push(20261210000001);
         predecessor.sort_unstable();
         assert!(!is_complete_pre_execution_import_history(&predecessor, &current));
+    }
+
+    #[test]
+    fn accepts_exact_complete_pre_timezone_profile_history() {
+        let current = current_migrations();
+        let predecessor = current
+            .keys()
+            .filter(|version| **version <= 20261212000001)
+            .copied()
+            .collect::<Vec<_>>();
+        assert_eq!(predecessor.last(), Some(&20261212000001));
+        assert!(is_complete_pre_timezone_history(&predecessor, &current));
+    }
+
+    #[test]
+    fn rejects_pre_timezone_history_with_missing_version() {
+        let current = current_migrations();
+        let mut predecessor = current
+            .keys()
+            .filter(|version| **version <= 20261212000001)
+            .copied()
+            .collect::<Vec<_>>();
+        predecessor.remove(10);
+        assert!(!is_complete_pre_timezone_history(&predecessor, &current));
+    }
+
+    #[test]
+    fn rejects_pre_timezone_history_with_unrecognized_extra_version() {
+        let current = current_migrations();
+        let mut predecessor = current
+            .keys()
+            .filter(|version| **version <= 20261212000001)
+            .copied()
+            .collect::<Vec<_>>();
+        predecessor.push(20261212000003);
+        predecessor.sort_unstable();
+        assert!(!is_complete_pre_timezone_history(&predecessor, &current));
     }
 
     #[test]
