@@ -281,6 +281,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
         ordered_migrator.run(&mut *connection).await?;
         validate_timezone_profile_schema(connection).await?;
         harden_edgenest_runtime_audit_privileges(connection).await?;
+        validate_journal_financial_schema(connection).await?;
         tracing::info!("fresh database migrations applied");
         return Ok(());
     } else {
@@ -469,7 +470,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
             if iana_timezone_predecessor {
                 validate_pre_iana_timezone_profile_schema(connection).await?;
             }
-            if tentrade_seed_predecessor {
+            if tentrade_seed_predecessor || financial_integrity_predecessor {
                 validate_timezone_profile_schema(connection).await?;
             }
         }
@@ -497,6 +498,7 @@ async fn migrate_locked(connection: &mut PgConnection) -> PersistenceResult<()> 
         validate_timezone_profile_schema(connection).await?;
         harden_edgenest_runtime_audit_privileges(connection).await?;
     }
+    validate_journal_financial_schema(connection).await?;
     tracing::info!("database migrations applied");
     Ok(())
 }
@@ -1016,6 +1018,18 @@ async fn validate_recognized_schema(
                 "complete M3.1 migration history is missing workspace access-grant authorization or audit schema".into(),
             ));
         }
+    }
+    Ok(())
+}
+
+async fn validate_journal_financial_schema(connection: &mut PgConnection) -> PersistenceResult<()> {
+    let valid: bool = sqlx::query_scalar(
+        "SELECT to_regclass('public.journal_cash_entries') IS NOT NULL AND to_regclass('public.journal_instrument_specs') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.journal_cash_entries'::regclass AND tgname='journal_cash_entries_no_update_delete' AND NOT tgisinternal) AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.journal_cash_entries'::regclass AND tgname='journal_cash_entries_no_truncate' AND NOT tgisinternal)"
+    ).fetch_one(&mut *connection).await?;
+    if !valid {
+        return Err(crate::error::PersistenceError::Other(
+            "Journal financial integrity migration is missing append-only cash ledger or instrument registry objects".into()
+        ));
     }
     Ok(())
 }
