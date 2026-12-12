@@ -1,0 +1,39 @@
+use persistence::migrate;
+use sqlx::PgPool;
+
+const WINDOWS: &str = r#"{
+  "asia":{"timezone":"Asia/Tokyo","start":"09:00","end":"18:00"},
+  "london":{"timezone":"Europe/London","start":"08:00","end":"17:00"},
+  "new_york":{"timezone":"America/New_York","start":"08:00","end":"17:00"}
+}"#;
+
+async fn classify(pool: &PgPool, at: &str) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar("SELECT journal_classify_session($1::timestamptz, $2::jsonb)")
+        .bind(at)
+        .bind(WINDOWS)
+        .fetch_one(pool)
+        .await
+}
+
+#[sqlx::test]
+async fn classifies_market_sessions_with_iana_dst_and_fails_closed(pool: PgPool) -> Result<(), Box<dyn std::error::Error>> {
+    migrate(&pool).await?;
+
+    assert_eq!(classify(&pool, "2026-01-12T02:00:00Z").await?, "Asia");
+    assert_eq!(classify(&pool, "2026-01-12T09:00:00Z").await?, "London");
+    assert_eq!(classify(&pool, "2026-01-12T14:00:00Z").await?, "Overlap");
+    assert_eq!(classify(&pool, "2026-01-12T18:00:00Z").await?, "New York");
+    assert_eq!(classify(&pool, "2026-01-12T23:00:00Z").await?, "Unclassified");
+
+    // US DST has started, but UK DST has not yet started.
+    assert_eq!(classify(&pool, "2026-03-23T12:30:00Z").await?, "Overlap");
+    // After the UK transition, this instant is inside London but before New York opens.
+    assert_eq!(classify(&pool, "2026-03-30T11:30:00Z").await?, "London");
+
+    let missing: String = sqlx::query_scalar(
+        "SELECT journal_classify_session(NULL, $1::jsonb)"
+    ).bind(WINDOWS).fetch_one(&pool).await?;
+    assert_eq!(missing, "Unclassified");
+
+    Ok(())
+}
