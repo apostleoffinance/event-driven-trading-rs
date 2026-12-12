@@ -69,6 +69,10 @@ The demo session can also retrieve historical deals through Spotware's
 The adapter uses cTrader's execution timestamp as UTC and volume in the
 protocol's hundredths-of-unit representation. Money values are scaled using
 the deal's `moneyDigits` or the authenticated account's reported precision.
+The selected Journal account must use the same deposit currency as the
+cTrader account; the adapter does not infer asset-ID-to-currency mappings or
+perform cross-currency conversion. Verify that match before submitting the
+execution batch.
 Optional fee presence is retained in `source_metadata.source_fee_fields_known`;
 unknown fees are never silently presented as complete net P&L. No FX conversion
 or contract multiplier is inferred.
