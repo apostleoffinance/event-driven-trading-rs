@@ -138,11 +138,11 @@ pub(crate) fn trade_from(owner_id: String, id: String, input: TradeWrite) -> Jou
     } else {
         derived.r_multiple.or(input.r_multiple)
     };
-    let session = if preserve_source_facts {
-        input.session.or(Some(derived.session))
-    } else {
-        Some(derived.session)
-    };
+    // A non-empty session is an explicit source/manual override. Leave it
+    // empty otherwise so analytics can derive it from opened_at using the
+    // owner's current IANA session windows. This keeps historical auto labels
+    // recalculable when preferences change.
+    let session = input.session.filter(|value| !value.trim().is_empty());
     JournalTrade {
         id,
         owner_id,
