@@ -35,6 +35,7 @@ fn start_child(name: &str, executable: &str, bind_key: &str, bind: &str) -> Chil
             .env("JOURNAL_CORS_ORIGINS", &cors)
             .env("MARKET_DATA_CORS_ORIGINS", &cors);
     }
+    command.env("EDGENEST_MIGRATIONS_ALREADY_APPLIED", "true");
     let child = command.spawn().unwrap_or_else(|e| {
         eprintln!("failed to start {name}: {e}");
         std::process::exit(1);
@@ -286,6 +287,23 @@ async fn proxy(State(state): State<GatewayState>, request: Request<Body>) -> Res
     })
 }
 
+async fn migrate_database() {
+    let database_url = env::var("MIGRATOR_DATABASE_URL").unwrap_or_else(|_| {
+        eprintln!("missing required environment variable: MIGRATOR_DATABASE_URL");
+        std::process::exit(2);
+    });
+    let pool = persistence::connect(&database_url).await.unwrap_or_else(|error| {
+        eprintln!("migration database connection failed: {error}");
+        std::process::exit(2);
+    });
+    persistence::migrate(&pool).await.unwrap_or_else(|error| {
+        eprintln!("database migrations failed: {error}");
+        std::process::exit(2);
+    });
+    pool.close().await;
+    tracing::info!("database migrations completed by API gateway");
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
@@ -294,6 +312,10 @@ async fn main() {
                 .unwrap_or_else(|_| "api_gateway=info".into()),
         )
         .init();
+
+    // Run the shared migration set exactly once before starting child APIs.
+    // Child services are told to skip their own migration pass.
+    migrate_database().await;
 
     // Keep API processes on loopback; only this gateway is internet-facing.
     let mut identity = start_child(

@@ -339,7 +339,6 @@ async fn main() {
         .init();
 
     let database_url = env_required("DATABASE_URL");
-    let migrator_database_url = env_required("MIGRATOR_DATABASE_URL");
     let issuer = env_required("EDGENEST_JWT_ISSUER");
     let audience = env_required("EDGENEST_JWT_AUDIENCE");
     let verification_keys = env_required("EDGENEST_JWT_VERIFICATION_KEY_FILES");
@@ -363,15 +362,17 @@ async fn main() {
         .filter_map(|s| s.parse::<HeaderValue>().ok())
         .collect::<Vec<_>>();
 
-    let migrator_pool = connect(&migrator_database_url).await.unwrap_or_else(|e| {
-        eprintln!("migration database connection failed: {e}");
-        std::process::exit(2);
-    });
-    migrate(&migrator_pool).await.unwrap_or_else(|e| {
-        eprintln!("database migrations failed: {e}");
-        std::process::exit(2);
-    });
-    migrator_pool.close().await;
+    if env::var("EDGENEST_MIGRATIONS_ALREADY_APPLIED").ok().as_deref() != Some("true") {
+        let migrator_pool = connect(&env_required("MIGRATOR_DATABASE_URL")).await.unwrap_or_else(|e| {
+            eprintln!("migration database connection failed: {e}");
+            std::process::exit(2);
+        });
+        migrate(&migrator_pool).await.unwrap_or_else(|e| {
+            eprintln!("database migrations failed: {e}");
+            std::process::exit(2);
+        });
+        migrator_pool.close().await;
+    }
     let pool = connect(&database_url).await.unwrap_or_else(|e| {
         eprintln!("runtime database connection failed: {e}");
         std::process::exit(2);
