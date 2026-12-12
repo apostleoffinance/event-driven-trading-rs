@@ -120,10 +120,11 @@ the adapter does not apply MT5 broker-local timezone conversion. Volume and
 money scaling use the documented cTrader protocol representations, and
 optional fee presence is preserved in execution source metadata.
 
-The host validates the complete demo event and forwards it through the existing
-authenticated `POST /api/v1/journal/executions/import` endpoint with
-`source_system=ctrader`. It then reconstructs each distinct source position
-through `POST /api/v1/journal/executions/reconstruct`. Both endpoints use
+The host passes the complete demo event, its authenticated HTTP client and
+EdgeNest bearer token to `submit_execution_history`. The helper calls the
+existing authenticated `POST /api/v1/journal/executions/import` endpoint with
+`source_system=ctrader`, then reconstructs each distinct source position via
+`POST /api/v1/journal/executions/reconstruct`. Both endpoints use
 source-identity deduplication and transactional position reconstruction.
 Live-account access, trading scope, OAuth token storage and broker-authenticated
 end-to-end tests remain outside this adapter slice; an authorised demo account
