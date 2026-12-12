@@ -26,6 +26,8 @@ async fn classifies_market_sessions_with_iana_dst_and_fails_closed(pool: PgPool)
     assert_eq!(classify(&pool, "2026-01-12T23:00:00Z").await?, "Unclassified");
     // Session starts are inclusive and session ends are exclusive.
     assert_eq!(classify(&pool, "2026-01-12T00:00:00Z").await?, "Asia");
+    // Tokyo and London briefly overlap in the default windows.
+    assert_eq!(classify(&pool, "2026-01-12T08:00:00Z").await?, "Overlap");
     assert_eq!(classify(&pool, "2026-01-12T17:00:00Z").await?, "New York");
     assert_eq!(classify(&pool, "2026-01-12T22:00:00Z").await?, "Unclassified");
 
